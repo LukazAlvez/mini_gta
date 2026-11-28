@@ -395,6 +395,10 @@ export class GameRoom {
         inp.aiming = !!msg.aiming;
         inp.horn = !!msg.horn;
         inp.aim = Number.isFinite(msg.aim) ? msg.aim : inp.aim;
+        inp.aimPitch =
+          typeof msg.aimPitch === "number" && Number.isFinite(msg.aimPitch)
+            ? clamp(msg.aimPitch, -1.2, 1.2)
+            : undefined;
         if (Array.isArray(msg.actions)) inp.actions.push(...msg.actions.slice(0, 8));
         p.lastSeq = msg.seq;
         break;
@@ -1904,6 +1908,10 @@ export class GameRoom {
         reloading: r2(c.reloading),
         wantedCooldown: r2(c.wantedCooldown),
         respawnTimer: r2(c.respawnTimer),
+        airY: c.airY ? r3(c.airY) : 0,
+        airVelY: c.airVelY ? r2(c.airVelY) : 0,
+        ...(c.jumpKind ? { jumpKind: c.jumpKind } : {}),
+        ...(c.aimPitch !== undefined ? { aimPitch: r4(c.aimPitch) } : {}),
       };
     }
     if (e.vehicle) {

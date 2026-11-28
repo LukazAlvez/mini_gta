@@ -9,11 +9,19 @@ import {
 } from "../content/items";
 import type { System } from "../ecs/simulation";
 import type { GameWorld } from "../ecs/world";
-import type { Entity } from "../ecs/components";
-import { wrapAngle } from "../math";
+import type { Entity, JumpKind } from "../ecs/components";
+import { clamp, wrapAngle } from "../math";
 import { resolveCircleVsMap, resolveCircleVsSandboxProps, vehicleCircles } from "../physics/collision";
 import { T, tileAt, isSolidTile, isWallTile, findZone } from "../world/cityGen";
 import { resolveInteriorCollision } from "../world/interiors";
+
+const JUMP_GRAVITY = 19.5;
+const JUMP_VEL_IDLE = 6.2;
+const JUMP_VEL_WALK = 6.5;
+const JUMP_VEL_RUN = 6.9;
+
+const jumpBuffers = new WeakMap<Entity, number>();
+const landCooldowns = new WeakMap<Entity, number>();
 
 /** Entrar/sair de veículos, recarregar, trocar arma. */
 export const interactionSystem: System = {
@@ -70,6 +78,12 @@ export const interactionSystem: System = {
             }
             break;
           }
+          case "jump": {
+            if (c.vehicleId == null && !c.swimming) {
+              jumpBuffers.set(e, 0.14);
+            }
+            break;
+          }
         }
       }
     }
@@ -108,6 +122,10 @@ export function tryEnterVehicle(w: GameWorld, e: Entity): boolean {
   e.character!.seat = seat;
   e.character!.reloading = 0;
   e.character!.swimming = false;
+  e.character!.airY = 0;
+  e.character!.airVelY = 0;
+  e.character!.jumpKind = undefined;
+  jumpBuffers.delete(e);
   w.events.emit("vehicleEntered", { characterId: e.id, vehicleId: best.id, seat });
   return true;
 }
@@ -210,7 +228,18 @@ export const characterSystem: System = {
           }
         }
       }
-      if (e.health?.dead) { e.vel.x = e.vel.y = 0; c.moving = false; c.running = false; c.aiming = false; continue; }
+      if (e.health?.dead) {
+        e.vel.x = e.vel.y = 0;
+        c.moving = false;
+        c.running = false;
+        c.aiming = false;
+        c.airY = 0;
+        c.airVelY = 0;
+        c.jumpKind = undefined;
+        c.aimPitch = undefined;
+        jumpBuffers.delete(e);
+        continue;
+      }
 
       const v = w.vehicleOf(e);
       if (v) {
@@ -219,10 +248,31 @@ export const characterSystem: System = {
         c.moving = false;
         c.running = false;
         c.swimming = false;
+        c.airY = 0;
+        c.airVelY = 0;
+        c.jumpKind = undefined;
+        jumpBuffers.delete(e);
         c.aiming = inp.aiming || inp.fire;
         c.aim = c.aiming ? wrapAngle(inp.aim) : wrapAngle(v.t.rot);
+        c.aimPitch =
+          inp.aimPitch !== undefined && Number.isFinite(inp.aimPitch)
+            ? clamp(inp.aimPitch, -1.15, 1.15)
+            : undefined;
         continue;
       }
+      const prevJumpBuf = jumpBuffers.get(e) ?? 0;
+      if (prevJumpBuf > 0) {
+        const nextBuf = prevJumpBuf - dt;
+        if (nextBuf > 0) jumpBuffers.set(e, nextBuf);
+        else jumpBuffers.delete(e);
+      }
+      const prevLandCd = landCooldowns.get(e) ?? 0;
+      if (prevLandCd > 0) {
+        const nextCd = prevLandCd - dt;
+        if (nextCd > 0) landCooldowns.set(e, nextCd);
+        else landCooldowns.delete(e);
+      }
+
       const inWaterBefore = c.interiorId == null && tileAt(w.map, e.t.x, e.t.y) === T.Water;
       const allowWater = !!c.playerId || inWaterBefore;
       let dx: number;
@@ -240,35 +290,77 @@ export const characterSystem: System = {
       const isMoving = len > 0;
       const isRunning = isMoving && inp.run;
       c.aiming = inWaterBefore ? false : inp.aiming;
-      if (c.aiming) {
+      const firingWeapon = !inWaterBefore && inp.fire && c.current >= 0;
+      if (c.aiming || firingWeapon) {
         c.aim = wrapAngle(inp.aim);
       } else if (isMoving) {
         c.aim = wrapAngle(Math.atan2(dy, dx));
       }
+      c.aimPitch =
+        inp.aimPitch !== undefined && Number.isFinite(inp.aimPitch)
+          ? clamp(inp.aimPitch, -1.15, 1.15)
+          : undefined;
+
+      const isGrounded = (c.airY ?? 0) <= 0.001 && (c.airVelY ?? 0) <= 0;
+      if (!inWaterBefore && isGrounded && (jumpBuffers.get(e) ?? 0) > 0 && (landCooldowns.get(e) ?? 0) <= 0) {
+        jumpBuffers.delete(e);
+        const horizSpd = Math.hypot(e.vel.x, e.vel.y);
+        const kind: JumpKind =
+          isRunning || horizSpd > def.speed * 1.18
+            ? "run"
+            : isMoving || horizSpd > 1.2
+              ? "walk"
+              : "idle";
+        c.jumpKind = kind;
+        c.airVelY = kind === "run" ? JUMP_VEL_RUN : kind === "walk" ? JUMP_VEL_WALK : JUMP_VEL_IDLE;
+        c.airY = 0.02;
+        if (kind === "run" && len > 0) {
+          e.vel.x += dx * 1.15;
+          e.vel.y += dy * 1.15;
+        }
+      }
+
+      const airborne = (c.airY ?? 0) > 0.01 || (c.airVelY ?? 0) > 0;
       const baseSwim = isRunning ? def.speed * 0.92 : def.speed * 0.58;
       const targetSpeed = inWaterBefore
         ? baseSwim
         : isRunning
           ? (def.sprintSpeed ?? def.speed * 1.55)
           : def.speed;
-      // aceleração suave (mais gradual dentro d'água)
-      const k = Math.min(1, dt * (inWaterBefore ? 7.5 : 14));
+      // aceleração suave (mais gradual dentro d'água ou no ar)
+      const k = Math.min(1, dt * (inWaterBefore ? 7.5 : airborne ? 3.8 : 14));
       e.vel.x += (dx * targetSpeed - e.vel.x) * k;
       e.vel.y += (dy * targetSpeed - e.vel.y) * k;
       e.t.x += e.vel.x * dt;
       e.t.y += e.vel.y * dt;
+
+      if ((c.airY ?? 0) > 0 || (c.airVelY ?? 0) > 0) {
+        c.airVelY = (c.airVelY ?? 0) - JUMP_GRAVITY * dt;
+        c.airY = (c.airY ?? 0) + c.airVelY * dt;
+        if (c.airY <= 0) {
+          c.airY = 0;
+          c.airVelY = 0;
+          landCooldowns.set(e, 0.08);
+        }
+      }
+
       if (c.interiorId != null) {
         if (!e.tags.shopClerk) {
           resolveInteriorCollision(c.interiorId, e.t, def.radius);
         }
       } else {
         resolveCircleVsMap(w.map, e.t, def.radius, allowWater);
-        resolveCircleVsSandboxProps(w.props(), e.t, def.radius, 0);
+        resolveCircleVsSandboxProps(w.props(), e.t, def.radius, c.airY ?? 0);
       }
       e.t.rot = c.aim;
       c.moving = isMoving;
       c.running = isRunning;
       c.swimming = c.interiorId == null && tileAt(w.map, e.t.x, e.t.y) === T.Water;
+      if (c.swimming) {
+        c.airY = 0;
+        c.airVelY = 0;
+        c.jumpKind = undefined;
+      }
     }
 
     // Coleta e expiração de drops de loot no chão

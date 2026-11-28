@@ -1691,7 +1691,16 @@ function bootGame(seed: number, prebuilt?: { map: CityMap; renderer: WorldRender
               const d = Math.hypot(ev.x0 - lastLocalPos.x, ev.y0 - lastLocalPos.y);
               const dEnd = Math.hypot(ev.x1 - lastLocalPos.x, ev.y1 - lastLocalPos.y);
               if (Math.min(d, dEnd) <= 72) {
-                renderer.effects.addShot(ev.x0, ev.y0, ev.x1, ev.y1, ev.color);
+                const muzzle = renderer.getCharacterMuzzleWorldPos(ev.shooterId);
+                renderer.effects.addShot(
+                  muzzle ? muzzle.x : ev.x0,
+                  muzzle ? muzzle.z : ev.y0,
+                  ev.x1,
+                  ev.y1,
+                  ev.color,
+                  muzzle ? muzzle.y : ev.h0,
+                  ev.h1,
+                );
                 renderer.triggerShotRecoil(ev.shooterId);
               }
               sfx.playShot(ev.weaponId, d);
@@ -1709,20 +1718,20 @@ function bootGame(seed: number, prebuilt?: { map: CityMap; renderer: WorldRender
             }
             case "molotov": {
               const d = Math.hypot(ev.x1 - lastLocalPos.x, ev.y1 - lastLocalPos.y);
-              if (d <= 78) renderer.effects.addMolotov(ev.x0, ev.y0, ev.x1, ev.y1, ev.radius, ev.duration);
+              if (d <= 78) renderer.effects.addMolotov(ev.x0, ev.y0, ev.x1, ev.y1, ev.radius, ev.duration, ev.h0, ev.h1);
               sfx.playMolotov(d);
               break;
             }
             case "impact": {
               const d = Math.hypot(ev.x - lastLocalPos.x, ev.y - lastLocalPos.y);
-              if (d <= 68) renderer.effects.addImpact(ev.x, ev.y, ev.blood, !!ev.metal);
+              if (d <= 68) renderer.effects.addImpact(ev.x, ev.y, ev.blood, !!ev.metal, ev.h);
               sfx.playImpact(d, ev.blood, !!ev.metal);
               break;
             }
             case "explosion": {
               const d = Math.hypot(ev.x - lastLocalPos.x, ev.y - lastLocalPos.y);
               if (d <= 85) {
-                renderer.effects.addExplosion(ev.x, ev.y, ev.radius);
+                renderer.effects.addExplosion(ev.x, ev.y, ev.radius, ev.h);
                 renderer.addShake(Math.max(0.25, 1.5 - d * 0.03));
               }
               sfx.playExplosion(d);
@@ -1780,16 +1789,21 @@ function bootGame(seed: number, prebuilt?: { map: CityMap; renderer: WorldRender
       const minSendGap = input.hasUrgentChange() ? 16 : 1000 / net.tickRate;
       if (now - lastTickSent >= minSendGap) {
         lastTickSent = now;
-        const aim = renderer.screenToWorldAim(
+        const aimRes = renderer.screenToWorldAim3D(
           input.mouseNdc.x,
           input.mouseNdc.y,
           lastLocalPos.x,
           lastLocalPos.y,
+          localInterp?.character?.airY ?? 0,
+          localEntityId,
+          localInterp?.character?.vehicleId ?? null,
+          entities,
         );
         net.sendInput(
-          input.pollInput(aim, {
+          input.pollInput(aimRes.aim, {
             tpsOnFoot: renderer.isThirdPerson && localAliveOnFoot,
             camHeading: renderer.cameraHeading,
+            aimPitch: aimRes.aimPitch,
           }),
         );
       }
@@ -1797,16 +1811,19 @@ function bootGame(seed: number, prebuilt?: { map: CityMap; renderer: WorldRender
       const activeJob = snap.job ?? null;
       const farmPlots = snap.farmPlots ?? [];
       renderer.setCooperativePings(coopPings);
-      const { thunderTriggered, localSkid, sirenSound, garageDoorTriggered } = renderer.render(
-        dt,
-        entities,
-        localEntityId,
-        snap.mission,
-        snap.time,
-        weather,
-        activeJob,
-        farmPlots,
-      );
+      const { thunderTriggered, localSkid, sirenSound, garageDoorTriggered, localJumped, localLandIntensity } =
+        renderer.render(
+          dt,
+          entities,
+          localEntityId,
+          snap.mission,
+          snap.time,
+          weather,
+          activeJob,
+          farmPlots,
+        );
+      if (localJumped) sfx.playJump();
+      if (localLandIntensity > 0) sfx.playLand(localLandIntensity);
       if (thunderTriggered) sfx.playThunder();
       if (garageDoorTriggered) sfx.playGarageDoor();
       sfx.setSkid(localSkid);

@@ -16,6 +16,7 @@ export interface InputMsg {
   moveX?: number; moveY?: number;
   fire: boolean; handbrake: boolean; run?: boolean; aiming?: boolean; horn?: boolean;
   aim: number;
+  aimPitch?: number;
   actions: InputAction[];
 }
 
@@ -101,9 +102,9 @@ export interface NetEntity {
 }
 
 export type NetEvent =
-  | { type: "shot"; x0: number; y0: number; x1: number; y1: number; color: string; weaponId: string; shooterId: number }
-  | { type: "impact"; x: number; y: number; blood: boolean; metal?: boolean }
-  | { type: "explosion"; x: number; y: number; radius: number }
+  | { type: "shot"; x0: number; y0: number; x1: number; y1: number; h0?: number; h1?: number; color: string; weaponId: string; shooterId: number }
+  | { type: "impact"; x: number; y: number; h?: number; blood: boolean; metal?: boolean }
+  | { type: "explosion"; x: number; y: number; h?: number; radius: number }
   | { type: "kill"; killer: string | null; victim: string; weapon: string }
   | { type: "toast"; text: string; color?: string; big?: boolean }
   | { type: "chat"; from: string; text: string; color: string }
@@ -111,7 +112,7 @@ export type NetEvent =
   | { type: "horn"; x: number; y: number; defId: string; pitch?: number }
   | { type: "propBreak"; propId: number; kind: string; x: number; y: number; vx: number; vy: number }
   | { type: "slash"; x: number; y: number; angle: number; shooterId: number }
-  | { type: "molotov"; x0: number; y0: number; x1: number; y1: number; radius: number; duration: number }
+  | { type: "molotov"; x0: number; y0: number; x1: number; y1: number; h0?: number; h1?: number; radius: number; duration: number }
   | { type: "mapPing"; from: string; color: string; x: number; y: number; label: string };
 
 export interface PlayerInfo {

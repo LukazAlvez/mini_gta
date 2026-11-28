@@ -58,6 +58,12 @@ export interface VoxelCharRig {
   prevFaceAngle: number;
   reloadTotal: number;
   lastElapsed: number;
+  airBlend: number;
+  landSquash: number;
+  wasAirborne: boolean;
+  peakAirY: number;
+  jumpLeadSign: number;
+  lastJumpKind: "idle" | "walk" | "run";
 }
 
 export interface VoxelCharPoseState {
@@ -66,6 +72,10 @@ export interface VoxelCharPoseState {
   running: boolean;
   vx?: number;
   vz?: number;
+  airY?: number;
+  airVelY?: number;
+  jumpKind?: "idle" | "walk" | "run";
+  aimPitch?: number;
   inMoto: boolean;
   dead: boolean;
   deadRollSign: number;
@@ -669,6 +679,12 @@ export function buildVoxelCharacter(
     prevFaceAngle: 0,
     reloadTotal: 0,
     lastElapsed: 0,
+    airBlend: 0,
+    landSquash: 0,
+    wasAirborne: false,
+    peakAirY: 0,
+    jumpLeadSign: 1,
+    lastJumpKind: "idle",
   };
 }
 
@@ -866,6 +882,10 @@ export function updateVoxelCharacterPose(rig: VoxelCharRig, s: VoxelCharPoseStat
     rig.runBlend = 0;
     rig.turnLean = 0;
     rig.reloadTotal = 0;
+    rig.airBlend = 0;
+    rig.landSquash = 0;
+    rig.wasAirborne = false;
+    rig.peakAirY = 0;
     rig.prevFaceAngle = s.faceAngle;
     rig.facingRoot.rotation.x = 0;
     rig.facingRoot.rotation.z = (Math.PI / 2) * (s.deadRollSign || 1);
@@ -892,8 +912,9 @@ export function updateVoxelCharacterPose(rig: VoxelCharRig, s: VoxelCharPoseStat
 
   const wAsset = rig.weaponAsset ?? (rig.weaponId ? getVoxelWeapon(rig.weaponId) : null);
   const hasWeapon = !!(wAsset && rig.weaponGroup);
+  const aimPitch = clamp(s.aimPitch ?? 0, -1.15, 1.15);
   const wantAim = hasWeapon && (s.aiming || s.recoil > 0.01 || s.cooldown > 0.01) && s.reloading <= 0;
-  const aimRate = wantAim ? 17 : 10.5;
+  const aimRate = s.recoil > 0.01 ? 24 : wantAim ? 18 : 10.5;
   rig.aimBlend = hasWeapon ? mix(rig.aimBlend, wantAim ? 1 : 0, 1 - Math.exp(-aimRate * dt)) : 0;
   const ab = rig.aimBlend;
 
@@ -917,14 +938,38 @@ export function updateVoxelCharacterPose(rig: VoxelCharRig, s: VoxelCharPoseStat
   const targetMove = !s.inMoto && (s.moving || horizSpeed > 0.45) ? 1 : 0;
   const targetRun = targetMove > 0.5 && (s.running || horizSpeed > 5.8) && ab < 0.72 ? 1 : 0;
 
+  // Estado aéreo dinâmico para pulo (parado / andando / correndo) + amortecimento no pouso
+  const airY = s.airY ?? 0;
+  const airVelY = s.airVelY ?? 0;
+  const isAirborne = !isStaticPreview && !s.inMoto && !s.swimming && (airY > 0.03 || airVelY > 0.35);
+
   if (isStaticPreview) {
     rig.moveBlend = targetMove;
     rig.runBlend = targetRun;
     rig.gaitPhase = s.staticPhase!;
     rig.turnLean = 0;
+    rig.airBlend = 0;
+    rig.landSquash = 0;
+    rig.wasAirborne = false;
   } else {
     rig.moveBlend = mix(rig.moveBlend, targetMove, 1 - Math.exp(-(targetMove > 0 ? 13 : 11) * dt));
     rig.runBlend = mix(rig.runBlend, targetRun, 1 - Math.exp(-(targetRun > 0 ? 10 : 8.5) * dt));
+    if (isAirborne && !rig.wasAirborne) {
+      rig.jumpLeadSign = Math.sin(rig.gaitPhase) >= 0 ? 1 : -1;
+      rig.lastJumpKind = s.jumpKind ?? (rig.runBlend > 0.45 ? "run" : rig.moveBlend > 0.35 ? "walk" : "idle");
+      rig.peakAirY = airY;
+    }
+    if (isAirborne) {
+      rig.peakAirY = Math.max(rig.peakAirY, airY);
+    } else if (rig.wasAirborne) {
+      rig.landSquash = clamp(0.45 + rig.peakAirY * 0.45, 0.45, 1.0);
+    }
+    rig.wasAirborne = isAirborne;
+    rig.airBlend = mix(rig.airBlend, isAirborne ? 1 : 0, 1 - Math.exp(-(isAirborne ? 16 : 18) * dt));
+    if (!isAirborne) {
+      rig.landSquash = Math.max(0, rig.landSquash - dt * 5.2);
+    }
+
     const angularVel = clamp(shortestAngleDiff(rig.prevFaceAngle, s.faceAngle) / dt, -7, 7);
     rig.prevFaceAngle = s.faceAngle;
 
@@ -932,18 +977,22 @@ export function updateVoxelCharacterPose(rig: VoxelCharRig, s: VoxelCharPoseStat
     rig.turnLean = mix(rig.turnLean, clamp(targetTurnLean, -0.22, 0.22), 1 - Math.exp(-9 * dt));
 
     // Avança a fase continuamente conforme a velocidade real para zero saltos entre andar <-> correr
-    const speedRatio = clamp(horizSpeed / 4.8, 0.42, 1.85);
-    const freq = mix(7.8, 12.6, rig.runBlend) * mix(1.0, speedRatio, 0.45);
-    const dirSign = fwdVel < -0.5 ? -1 : 1;
-    if (rig.moveBlend > 0.02) {
-      rig.gaitPhase += dirSign * freq * rig.moveBlend * dt;
-    } else {
-      rig.gaitPhase = s.phaseOffset;
+    // Congela a passada enquanto estiver claramente no ar para as pernas não pedalarem
+    if (rig.airBlend <= 0.55) {
+      const speedRatio = clamp(horizSpeed / 4.8, 0.42, 1.85);
+      const freq = mix(7.8, 12.6, rig.runBlend) * mix(1.0, speedRatio, 0.45);
+      const dirSign = fwdVel < -0.5 ? -1 : 1;
+      if (rig.moveBlend > 0.02) {
+        rig.gaitPhase += dirSign * freq * rig.moveBlend * dt;
+      } else {
+        rig.gaitPhase = s.phaseOffset;
+      }
     }
   }
 
   const mb = rig.moveBlend;
   const rb = rig.runBlend;
+  const airB = rig.airBlend;
   const phase = rig.gaitPhase;
 
   // Componentes de strafe (andar lateral/diagonal quando mirando com botão direito)
@@ -1077,6 +1126,92 @@ export function updateVoxelCharacterPose(rig: VoxelCharRig, s: VoxelCharPoseStat
     headRotZ = -torsoRotZ * 0.72 + Math.cos(phase * 2) * 0.022 * mb * (1 - ab * 0.7);
   }
 
+  // 2b) Camada Aérea Dinâmica de Pulo (parado / andando / correndo) + amortecimento no pouso
+  const velNorm = clamp(airVelY / 6.5, -1.2, 1.2);
+  const rise = clamp(velNorm, 0, 1);
+  const fall = clamp(-velNorm, 0, 1);
+  const apex = clamp(1 - Math.abs(velNorm) * 1.35, 0, 1);
+  const lead = rig.jumpLeadSign || 1;
+  const jKind = rig.lastJumpKind;
+
+  if (!s.inMoto && !s.swimming && airB > 0.005) {
+    let jPelvisY = 11 * VOX;
+    let jPelvisRotY = 0;
+    let jTorsoRotY = 0;
+    let jTorsoRotZ = 0;
+    let jLegLZ = 0;
+    let jLegLX = 0.05;
+    let jKneeLZ = -0.15;
+    let jLegRZ = 0;
+    let jLegRX = -0.05;
+    let jKneeRZ = -0.15;
+
+    if (jKind === "idle") {
+      jPelvisY = 11 * VOX + apex * 0.022 - fall * 0.015;
+      jTorsoRotZ = -0.06 * rise + 0.04 * apex - 0.10 * fall;
+      const pushOrTuckZ = -0.18 * rise + 0.52 * apex + 0.24 * fall;
+      const tuckKnee = -(0.22 * rise + 0.92 * apex + 0.34 * fall);
+      jLegLZ = pushOrTuckZ;
+      jLegRZ = pushOrTuckZ;
+      jLegLX = 0.07;
+      jLegRX = -0.07;
+      jKneeLZ = tuckKnee;
+      jKneeRZ = tuckKnee;
+    } else if (jKind === "walk") {
+      jPelvisY = 11 * VOX + apex * 0.025;
+      jPelvisRotY = -lead * (0.09 * rise + 0.06 * apex);
+      jTorsoRotY = lead * (0.11 * rise + 0.08 * apex);
+      jTorsoRotZ = -0.14 * rise - 0.16 * apex - 0.10 * fall;
+      const leadHip = 0.58 * rise + 0.78 * apex + 0.44 * fall;
+      const leadKnee = -(0.72 * rise + 0.96 * apex + 0.38 * fall);
+      const trailHip = -0.34 * rise - 0.28 * apex + 0.18 * fall;
+      const trailKnee = -(0.46 * rise + 0.52 * apex + 0.28 * fall);
+      jLegLZ = lead > 0 ? leadHip : trailHip;
+      jKneeLZ = lead > 0 ? leadKnee : trailKnee;
+      jLegRZ = lead > 0 ? trailHip : leadHip;
+      jKneeRZ = lead > 0 ? trailKnee : leadKnee;
+    } else {
+      // Pulo correndo (salto atlético longo)
+      jPelvisY = 11 * VOX + apex * 0.032;
+      jPelvisRotY = -lead * (0.18 * rise + 0.14 * apex);
+      jTorsoRotY = lead * (0.22 * rise + 0.16 * apex);
+      jTorsoRotZ = -(0.30 * rise + 0.20 * apex + 0.12 * fall);
+      const leadHip = 1.05 * rise + 0.92 * apex + 0.52 * fall;
+      const leadKnee = -(1.25 * rise + 1.10 * apex + 0.45 * fall);
+      const trailHip = -0.78 * rise - 0.55 * apex + 0.15 * fall;
+      const trailKnee = -(0.95 * rise + 0.80 * apex + 0.30 * fall);
+      jLegLZ = lead > 0 ? leadHip : trailHip;
+      jKneeLZ = lead > 0 ? leadKnee : trailKnee;
+      jLegRZ = lead > 0 ? trailHip : leadHip;
+      jKneeRZ = lead > 0 ? trailKnee : leadKnee;
+      jLegLX = 0.08;
+      jLegRX = -0.08;
+    }
+
+    pelvisY = mix(pelvisY, jPelvisY, airB);
+    pelvisRotY = mix(pelvisRotY, jPelvisRotY, airB);
+    torsoRotY = mix(torsoRotY, jTorsoRotY, airB);
+    torsoRotZ = mix(torsoRotZ, jTorsoRotZ, airB);
+    legLZ = mix(legLZ, jLegLZ, airB);
+    legLX = mix(legLX, jLegLX, airB);
+    kneeLZ = mix(kneeLZ, jKneeLZ, airB);
+    legRZ = mix(legRZ, jLegRZ, airB);
+    legRX = mix(legRX, jLegRX, airB);
+    kneeRZ = mix(kneeRZ, jKneeRZ, airB);
+    headRotZ = mix(headRotZ, -torsoRotZ * 0.7, airB);
+    headRotY = mix(headRotY, -(pelvisRotY + torsoRotY) * 0.78, airB);
+  }
+
+  if (!s.inMoto && !s.swimming && rig.landSquash > 0.005) {
+    const sq = Math.sin(rig.landSquash * Math.PI) * (1 - airB);
+    pelvisY -= sq * 0.11;
+    kneeLZ -= sq * 0.58;
+    kneeRZ -= sq * 0.58;
+    legLZ += sq * 0.32;
+    legRZ += sq * 0.32;
+    torsoRotZ -= sq * 0.14 * (1 - ab * 0.6);
+  }
+
   rig.pelvis.position.set(0, pelvisY, 0);
   rig.pelvis.rotation.set(pelvisRotX, pelvisRotY, 0);
   rig.legL.rotation.set(legLX, legLY, legLZ);
@@ -1088,14 +1223,55 @@ export function updateVoxelCharacterPose(rig: VoxelCharRig, s: VoxelCharPoseStat
   const armPendL = Math.sin(phase) * mb;
   const armPendR = Math.sin(phase + Math.PI) * mb;
   const freeArmAmp = mix(0.42, 0.90, rb);
-  const freeFkLZ = armPendL * freeArmAmp + breath * 0.018 * (1 - mb);
-  const freeFkRZ = armPendR * freeArmAmp - breath * 0.018 * (1 - mb);
-  const freeFkElbowL = mix(0.16 + Math.max(0, freeFkLZ) * 0.42, 1.38 + armPendL * 0.18, rb * mb);
-  const freeFkElbowR = mix(0.16 + Math.max(0, freeFkRZ) * 0.42, 1.38 + armPendR * 0.18, rb * mb);
-  const freeFkLY = -mix(0.0, 0.24 * Math.max(0, armPendL), rb * mb);
-  const freeFkRY = mix(0.0, 0.24 * Math.max(0, armPendR), rb * mb);
-  const freeFkLX = mix(0.05, 0.10, rb * mb);
-  const freeFkRX = -mix(0.05, 0.10, rb * mb);
+  let freeFkLZ = armPendL * freeArmAmp + breath * 0.018 * (1 - mb);
+  let freeFkRZ = armPendR * freeArmAmp - breath * 0.018 * (1 - mb);
+  let freeFkElbowL = mix(0.16 + Math.max(0, freeFkLZ) * 0.42, 1.38 + armPendL * 0.18, rb * mb);
+  let freeFkElbowR = mix(0.16 + Math.max(0, freeFkRZ) * 0.42, 1.38 + armPendR * 0.18, rb * mb);
+  let freeFkLY = -mix(0.0, 0.24 * Math.max(0, armPendL), rb * mb);
+  let freeFkRY = mix(0.0, 0.24 * Math.max(0, armPendR), rb * mb);
+  let freeFkLX = mix(0.05, 0.10, rb * mb);
+  let freeFkRX = -mix(0.05, 0.10, rb * mb);
+
+  if (!s.inMoto && !s.swimming && airB > 0.005) {
+    let jArmLZ = 0;
+    let jArmRZ = 0;
+    let jArmLX = 0.15;
+    let jArmRX = -0.15;
+    let jElbowL = 0.65;
+    let jElbowR = 0.65;
+    if (jKind === "idle") {
+      const lift = 0.68 * rise + 0.88 * apex + 0.48 * fall;
+      jArmLZ = lift;
+      jArmRZ = lift;
+      jArmLX = 0.26 * (rise + apex * 0.8 + fall * 0.5);
+      jArmRX = -0.26 * (rise + apex * 0.8 + fall * 0.5);
+      jElbowL = 0.72 + apex * 0.25;
+      jElbowR = 0.72 + apex * 0.25;
+    } else if (jKind === "walk") {
+      // Braço acompanha em oposição à perna da frente
+      const leadArm = -0.45 * (rise + apex * 0.8) + 0.15 * fall;
+      const oppArm = 0.65 * (rise + apex * 0.8) + 0.25 * fall;
+      jArmLZ = lead > 0 ? leadArm : oppArm;
+      jArmRZ = lead > 0 ? oppArm : leadArm;
+      jElbowL = 0.85;
+      jElbowR = 0.85;
+    } else {
+      const leadArm = -0.62 * (rise + apex * 0.9) + 0.2 * fall;
+      const oppArm = 1.05 * (rise + apex * 0.9) + 0.35 * fall;
+      jArmLZ = lead > 0 ? leadArm : oppArm;
+      jArmRZ = lead > 0 ? oppArm : leadArm;
+      jArmLX = 0.22;
+      jArmRX = -0.22;
+      jElbowL = 1.25;
+      jElbowR = 1.25;
+    }
+    freeFkLZ = mix(freeFkLZ, jArmLZ, airB);
+    freeFkRZ = mix(freeFkRZ, jArmRZ, airB);
+    freeFkLX = mix(freeFkLX, jArmLX, airB);
+    freeFkRX = mix(freeFkRX, jArmRX, airB);
+    freeFkElbowL = mix(freeFkElbowL, jElbowL, airB);
+    freeFkElbowR = mix(freeFkElbowR, jElbowR, airB);
+  }
 
   if (hasWeapon && wAsset && rig.weaponGroup) {
     rig.weaponGroup.rotation.order = "YXZ";
@@ -1304,11 +1480,15 @@ export function updateVoxelCharacterPose(rig: VoxelCharRig, s: VoxelCharPoseStat
 
     if (!s.inMoto) {
       torsoRotY = mix(torsoRotY + torsoY0, torsoRotY * 0.25 + torsoY1, ab);
-      torsoRotZ = mix(torsoRotZ, torsoZ1 + (mb > 0.1 ? mix(-0.04, -0.14, rb) * mb : 0), ab);
+      torsoRotZ = mix(torsoRotZ, torsoZ1 + (mb > 0.1 ? mix(-0.04, -0.14, rb) * mb : 0), ab) + aimPitch * 0.26 * ab;
       headRotX += mix(0, headX1, ab);
       headRotY = -(pelvisRotY + torsoRotY) * 0.84;
-      headRotZ = mix(headRotZ, headZ1 - torsoRotZ * 0.55, ab);
+      headRotZ = mix(headRotZ, headZ1 - torsoRotZ * 0.55, ab) + aimPitch * mix(0.32, 0.55, ab);
+    } else {
+      headRotZ += aimPitch * mix(0.25, 0.5, ab);
     }
+    rZ += aimPitch * 0.78 * ab;
+    wOffY += aimPitch * 0.04 * ab;
 
     // 3c) Recarga coreografada / Golpe melee articulado / Coice no ombro + antebraço
     let vibY = 0;
@@ -1395,7 +1575,7 @@ export function updateVoxelCharacterPose(rig: VoxelCharRig, s: VoxelCharPoseStat
       _qAimBase.copy(_qMountFacing).invert();
 
       const recoilDeg = recoilSnap * (isRpg ? 0.28 : isPistol ? 0.26 : 0.17);
-      const aimPitchOffset = (isMelee ? wAsset.basePitch * 0.7 : isRpg ? 0.02 : 0) + recoilDeg;
+      const aimPitchOffset = (isMelee ? wAsset.basePitch * 0.7 : isRpg ? 0.02 : 0) + aimPitch + recoilDeg;
       _eTmp.set(wAsset.baseRoll, 0, aimPitchOffset, "YXZ");
       _qRecoil.setFromEuler(_eTmp);
       _qAimBase.multiply(_qRecoil);
@@ -1457,7 +1637,7 @@ export function updateVoxelCharacterPose(rig: VoxelCharRig, s: VoxelCharPoseStat
   } else {
     // Desarmado: balanço natural oposto às pernas com cotovelos dobrando na corrida!
     rig.torsoGroup.rotation.set(torsoRotX, torsoRotY, torsoRotZ);
-    rig.headGroup.rotation.set(headRotX, headRotY, headRotZ);
+    rig.headGroup.rotation.set(headRotX, headRotY, headRotZ + aimPitch * 0.42);
     rig.armL.rotation.set(freeFkLX, freeFkLY, freeFkLZ);
     rig.elbowL.rotation.set(0, 0, freeFkElbowL);
     rig.armR.rotation.set(freeFkRX, freeFkRY, freeFkRZ);

@@ -413,7 +413,7 @@ export class InputController {
       }
     }
 
-    if (e.code === "Space" && document.activeElement instanceof HTMLButtonElement) {
+    if (e.code === "Space") {
       e.preventDefault();
     }
 
@@ -434,6 +434,7 @@ export class InputController {
     if (e.repeat) return;
 
     if (e.code === "KeyF") { this.actions.push({ a: "use" }); this.urgentDirty = true; }
+    else if (e.code === "Space") { this.actions.push({ a: "jump" }); this.urgentDirty = true; }
     else if (e.code === "KeyH") { this.actions.push({ a: "siren" }); this.urgentDirty = true; }
     else if (e.code === "KeyR") {
       if (this.hooks.onVehicleForkKey?.("up")) return;
@@ -470,7 +471,7 @@ export class InputController {
     return !this.chatting && !this.isOverlayBlocking() && this.keys.has("Space");
   }
 
-  pollInput(aim: number, opts?: { tpsOnFoot?: boolean; camHeading?: number }): InputMsg {
+  pollInput(aim: number, opts?: { tpsOnFoot?: boolean; camHeading?: number; aimPitch?: number }): InputMsg {
     this.urgentDirty = false;
     const overlayBlocking = this.isOverlayBlocking();
     if (overlayBlocking && !this.wasMapOpen) {
@@ -525,6 +526,7 @@ export class InputController {
       run: !blocked && (this.keys.has("ShiftLeft") || this.keys.has("ShiftRight")),
       aiming: !blocked && this.aimDown,
       aim,
+      ...(opts?.aimPitch !== undefined ? { aimPitch: Math.round(opts.aimPitch * 10000) / 10000 } : {}),
       actions: blocked ? [] : actions,
     };
   }

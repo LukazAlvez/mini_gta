@@ -20,6 +20,8 @@ export interface Health {
 
 export interface WeaponSlot { defId: string; ammo: number }
 
+export type JumpKind = "idle" | "walk" | "run";
+
 export interface CharacterComp {
   defId: string;
   /** null = NPC */
@@ -51,6 +53,10 @@ export interface CharacterComp {
   inventory: InvItem[];
   interiorId?: string | null;
   swimming?: boolean;
+  airY?: number;
+  airVelY?: number;
+  jumpKind?: JumpKind;
+  aimPitch?: number;
 }
 
 export interface VehicleComp {
@@ -117,6 +123,7 @@ export interface InputState {
   aiming: boolean;
   horn: boolean;
   aim: number;
+  aimPitch?: number;
   /** ações pontuais acumuladas até o próximo tick */
   actions: InputAction[];
 }
@@ -126,7 +133,8 @@ export type InputAction =
   | { a: "reload" }
   | { a: "slot"; i: number }
   | { a: "cycle"; d: 1 | -1 }
-  | { a: "siren" };
+  | { a: "siren" }
+  | { a: "jump" };
 
 export type AiComp =
   | { kind: "hostile"; targetId: number | null; think: number; strafe: number }

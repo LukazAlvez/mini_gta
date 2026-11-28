@@ -60,3 +60,52 @@ export function rayCircle(
   if (t < 0 || t > maxDist) return null;
   return t;
 }
+
+/**
+ * Interseção raio 3D x cilindro vertical finito em mundo planar (x,y horizontal, z altura).
+ * O vetor direção (dx, dy, dh) não precisa ter norma unitária no plano horizontal,
+ * e t retornado está na parametrização (ox, oy, oz) + t * (dx, dy, dh).
+ */
+export function rayCylinder3D(
+  ox: number, oy: number, oz: number,
+  dx: number, dy: number, dh: number,
+  cx: number, cy: number, r: number,
+  hMin: number, hMax: number,
+  maxT: number,
+  minT = 0,
+): number | null {
+  const fx = ox - cx;
+  const fy = oy - cy;
+  const a = dx * dx + dy * dy;
+  const b = 2 * (fx * dx + fy * dy);
+  const c = fx * fx + fy * fy - r * r;
+
+  let tMinXY = -Infinity;
+  let tMaxXY = Infinity;
+  if (a < 1e-8) {
+    if (c > 0) return null;
+  } else {
+    const disc = b * b - 4 * a * c;
+    if (disc < 0) return null;
+    const sq = Math.sqrt(disc);
+    const inv2a = 1 / (2 * a);
+    tMinXY = (-b - sq) * inv2a;
+    tMaxXY = (-b + sq) * inv2a;
+  }
+
+  let tMinH = -Infinity;
+  let tMaxH = Infinity;
+  if (Math.abs(dh) < 1e-8) {
+    if (oz < hMin || oz > hMax) return null;
+  } else {
+    const t1 = (hMin - oz) / dh;
+    const t2 = (hMax - oz) / dh;
+    tMinH = Math.min(t1, t2);
+    tMaxH = Math.max(t1, t2);
+  }
+
+  const tEnter = Math.max(minT, tMinXY, tMinH);
+  const tExit = Math.min(maxT, tMaxXY, tMaxH);
+  if (tEnter > tExit) return null;
+  return tEnter;
+}

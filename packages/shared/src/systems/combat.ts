@@ -2,9 +2,9 @@ import { getInventoryAmmoCount } from "../content/items";
 import type { System } from "../ecs/simulation";
 import type { GameWorld } from "../ecs/world";
 import type { Entity } from "../ecs/components";
-import { rayCircle, wrapAngle } from "../math";
-import { raycastMap, resolveCircleVsMap, vehicleCircles } from "../physics/collision";
-import { hasMetalObstacleNear, obstaclesNear } from "../world/cityGen";
+import { clamp, rayCircle, rayCylinder3D, wrapAngle } from "../math";
+import { raycastMap, raycastWorld3D, resolveCircleVsMap, vehicleCircles } from "../physics/collision";
+import { elevationAt, hasMetalObstacleNear, obstaclesNear } from "../world/cityGen";
 import { computeLeadAim, steerFootAroundObstacles } from "./aiHelpers";
 import { exitVehicle } from "./character";
 
@@ -301,14 +301,73 @@ export const weaponSystem: System = {
       const launchOff = ownVehicle != null ? 1.25 : 0.6;
       const ox = e.t.x + Math.cos(c.aim) * launchOff;
       const oy = e.t.y + Math.sin(c.aim) * launchOff;
+      const use3dPitch = c.aimPitch !== undefined && Number.isFinite(c.aimPitch);
+      const shooterGround = c.interiorId != null ? 0 : elevationAt(w.map, e.t.x, e.t.y);
+      let oh = shooterGround + (c.airY ?? 0) + 1.15;
+      if (ownVehicle != null) {
+        const vEnt = w.get(ownVehicle);
+        if (vEnt?.vehicle) {
+          const vDef = w.content.vehicle(vEnt.vehicle.defId);
+          const vGround = vDef.kind === "boat" ? 0.03 : shooterGround;
+          oh = vGround + (vEnt.vehicle.airY ?? 0) + vDef.height * 0.65;
+        }
+      }
 
       // Arremesso de Coquetel Molotov
       if (wKind === "molotov") {
-        const dx = Math.cos(c.aim);
-        const dy = Math.sin(c.aim);
-        const reach = Math.min(def.range, raycastMap(w.map, ox, oy, dx, dy, def.range));
-        const hx = ox + dx * reach;
-        const hy = oy + dy * reach;
+        let hx: number;
+        let hy: number;
+        let h0: number | undefined;
+        let h1: number | undefined;
+        if (use3dPitch) {
+          const pitch = clamp(c.aimPitch!, -1.15, 1.15);
+          const cosP = Math.cos(pitch);
+          const ox3 = e.t.x + Math.cos(c.aim) * cosP * launchOff;
+          const oy3 = e.t.y + Math.sin(c.aim) * cosP * launchOff;
+          const oz3 = oh + Math.sin(pitch) * launchOff;
+          h0 = oz3;
+          const throwSpd = 16;
+          const vx3 = Math.cos(c.aim) * cosP * throwSpd;
+          const vy3 = Math.sin(c.aim) * cosP * throwSpd;
+          let vh3 = Math.sin(pitch) * throwSpd + 2.6;
+          const grav = 13.5;
+          let px = ox3;
+          let py = oy3;
+          let ph = oz3;
+          const dtStep = 0.035;
+          for (let t = 0; t < 2.2; t += dtStep) {
+            const nx = px + vx3 * dtStep;
+            const ny = py + vy3 * dtStep;
+            const nh = ph + vh3 * dtStep - 0.5 * grav * dtStep * dtStep;
+            vh3 -= grav * dtStep;
+            const segX = nx - px;
+            const segY = ny - py;
+            const segH = nh - ph;
+            const segLen = Math.hypot(segX, segY, segH);
+            if (segLen > 1e-5) {
+              const hit = raycastWorld3D(w.map, px, py, ph, segX / segLen, segY / segLen, segH / segLen, segLen, w.props());
+              if (hit.hitEnv) {
+                px += (segX / segLen) * hit.dist;
+                py += (segY / segLen) * hit.dist;
+                ph += (segH / segLen) * hit.dist;
+                break;
+              }
+            }
+            px = nx;
+            py = ny;
+            ph = nh;
+            if (Math.hypot(px - ox3, py - oy3) >= def.range) break;
+          }
+          hx = px;
+          hy = py;
+          h1 = ph;
+        } else {
+          const dx = Math.cos(c.aim);
+          const dy = Math.sin(c.aim);
+          const reach = Math.min(def.range, raycastMap(w.map, ox, oy, dx, dy, def.range));
+          hx = ox + dx * reach;
+          hy = oy + dy * reach;
+        }
         const radius = 3.3;
         const duration = 6.5;
         getFireZones(w).push({ x: hx, y: hy, radius, life: duration, ownerId: e.id, tickCd: 0.1 });
@@ -320,8 +379,18 @@ export const weaponSystem: System = {
             w.damage(o.id, def.damage * (1 - d / (radius * 1.4)), e.id, "fire", def.id);
           }
         }
-        w.emitNet({ type: "molotov", x0: ox, y0: oy, x1: hx, y1: hy, radius, duration });
-        w.emitNet({ type: "explosion", x: hx, y: hy, radius: 2.3 });
+        w.emitNet({
+          type: "molotov",
+          x0: ox,
+          y0: oy,
+          x1: hx,
+          y1: hy,
+          ...(h0 !== undefined ? { h0 } : {}),
+          ...(h1 !== undefined ? { h1 } : {}),
+          radius,
+          duration,
+        });
+        w.emitNet({ type: "explosion", x: hx, y: hy, ...(h1 !== undefined ? { h: h1 } : {}), radius: 2.3 });
         continue;
       }
 
@@ -346,43 +415,133 @@ export const weaponSystem: System = {
             : Math.max(def.spread * 4.2, 0.22)
           : def.spread;
         const ang = c.aim + (w.rng.next() - 0.5) * aiSpread;
-        const dx = Math.cos(ang), dy = Math.sin(ang);
-        let best = raycastMap(w.map, ox, oy, dx, dy, def.range);
+        let oxShot = ox;
+        let oyShot = oy;
+        let dx = Math.cos(ang);
+        let dy = Math.sin(ang);
+        let best: number;
+        let hx: number;
+        let hy: number;
+        let h0Shot: number | undefined;
+        let h1Shot: number | undefined;
+        let hitEnv3D = false;
+        let hitMetal3D = false;
         let target: Entity | null = null;
-        for (let ci = 0; ci < nearChars.length; ci++) {
-          const o = nearChars[ci];
-          if (o.health!.dead) continue;
-          const t = rayCircle(ox, oy, dx, dy, o.t.x, o.t.y, 0.45, best);
-          if (t != null && t < best) { best = t; target = o; }
-        }
-        for (let vi = 0; vi < nearVehs.length; vi++) {
-          const nv = nearVehs[vi];
-          for (let k = 0; k < nv.circles.length; k++) {
-            const circle = nv.circles[k];
-            const t = rayCircle(ox, oy, dx, dy, circle.x, circle.y, circle.r, best);
-            if (t != null && t < best) { best = t; target = nv.ent; }
+
+        if (use3dPitch) {
+          const pitch = clamp(c.aimPitch! + (w.rng.next() - 0.5) * aiSpread * 0.65, -1.25, 1.25);
+          const cosP = Math.cos(pitch);
+          const dirX = Math.cos(ang) * cosP;
+          const dirY = Math.sin(ang) * cosP;
+          const dirH = Math.sin(pitch);
+          dx = Math.cos(ang);
+          dy = Math.sin(ang);
+          oxShot = e.t.x + dirX * launchOff;
+          oyShot = e.t.y + dirY * launchOff;
+          const ozShot = oh + dirH * launchOff;
+          h0Shot = ozShot;
+
+          const envHit =
+            c.interiorId != null
+              ? { dist: raycastMap(w.map, oxShot, oyShot, dirX, dirY, def.range), hitEnv: false, hitMetal: false }
+              : raycastWorld3D(w.map, oxShot, oyShot, ozShot, dirX, dirY, dirH, def.range, w.props());
+          best = envHit.dist;
+          hitEnv3D = envHit.hitEnv;
+          hitMetal3D = envHit.hitMetal;
+
+          for (let ci = 0; ci < nearChars.length; ci++) {
+            const o = nearChars[ci];
+            if (o.health!.dead) continue;
+            const oBase =
+              (o.character!.interiorId != null ? 0 : elevationAt(w.map, o.t.x, o.t.y)) +
+              (o.character!.airY ?? 0);
+            const t = rayCylinder3D(oxShot, oyShot, ozShot, dirX, dirY, dirH, o.t.x, o.t.y, 0.45, oBase, oBase + 1.65, best);
+            if (t != null && t < best) { best = t; target = o; }
           }
+          for (let vi = 0; vi < nearVehs.length; vi++) {
+            const nv = nearVehs[vi];
+            const vDef = w.content.vehicle(nv.ent.vehicle!.defId);
+            const vBase =
+              (vDef.kind === "boat" ? 0.03 : elevationAt(w.map, nv.ent.t.x, nv.ent.t.y)) +
+              (nv.ent.vehicle!.airY ?? 0);
+            const vTop = vBase + vDef.height;
+            for (let k = 0; k < nv.circles.length; k++) {
+              const circle = nv.circles[k];
+              const t = rayCylinder3D(oxShot, oyShot, ozShot, dirX, dirY, dirH, circle.x, circle.y, circle.r, vBase, vTop, best);
+              if (t != null && t < best) { best = t; target = nv.ent; }
+            }
+          }
+          hx = oxShot + dirX * best;
+          hy = oyShot + dirY * best;
+          h1Shot = ozShot + dirH * best;
+        } else {
+          best = raycastMap(w.map, ox, oy, dx, dy, def.range);
+          for (let ci = 0; ci < nearChars.length; ci++) {
+            const o = nearChars[ci];
+            if (o.health!.dead) continue;
+            const t = rayCircle(ox, oy, dx, dy, o.t.x, o.t.y, 0.45, best);
+            if (t != null && t < best) { best = t; target = o; }
+          }
+          for (let vi = 0; vi < nearVehs.length; vi++) {
+            const nv = nearVehs[vi];
+            for (let k = 0; k < nv.circles.length; k++) {
+              const circle = nv.circles[k];
+              const t = rayCircle(ox, oy, dx, dy, circle.x, circle.y, circle.r, best);
+              if (t != null && t < best) { best = t; target = nv.ent; }
+            }
+          }
+          hx = ox + dx * best;
+          hy = oy + dy * best;
         }
-        const hx = ox + dx * best, hy = oy + dy * best;
-        w.emitNet({ type: "shot", x0: ox, y0: oy, x1: hx, y1: hy, color: def.tracerColor, weaponId: def.id, shooterId: e.id });
+
+        w.emitNet({
+          type: "shot",
+          x0: oxShot,
+          y0: oyShot,
+          x1: hx,
+          y1: hy,
+          ...(h0Shot !== undefined ? { h0: h0Shot } : {}),
+          ...(h1Shot !== undefined ? { h1: h1Shot } : {}),
+          color: def.tracerColor,
+          weaponId: def.id,
+          shooterId: e.id,
+        });
         if (def.explosive) {
           const radius = 4.4;
           for (const o of w.entities.values()) {
             if (!o.health || o.health.dead) continue;
             if (o.character && o.character.vehicleId != null) continue;
             if (Math.abs(o.t.x - hx) > radius || Math.abs(o.t.y - hy) > radius) continue;
-            const d = Math.hypot(o.t.x - hx, o.t.y - hy);
+            let d: number;
+            if (h1Shot !== undefined) {
+              const oGround = o.character?.interiorId != null ? 0 : elevationAt(w.map, o.t.x, o.t.y);
+              const oCenterH = o.character
+                ? oGround + (o.character.airY ?? 0) + 0.85
+                : o.vehicle
+                  ? (w.content.vehicle(o.vehicle.defId).kind === "boat" ? 0.03 : oGround) + (o.vehicle.airY ?? 0) + 0.7
+                  : oGround + 0.6;
+              d = Math.hypot(o.t.x - hx, o.t.y - hy, oCenterH - h1Shot);
+            } else {
+              d = Math.hypot(o.t.x - hx, o.t.y - hy);
+            }
             if (d <= radius) {
               const mul = o.vehicle ? (def.vehicleDamageMul ?? 2.2) : 1;
               w.damage(o.id, def.damage * mul * (1 - d / (radius * 1.35)), e.id, "explosion", def.id);
             }
           }
-          w.emitNet({ type: "explosion", x: hx, y: hy, radius });
+          w.emitNet({ type: "explosion", x: hx, y: hy, ...(h1Shot !== undefined ? { h: h1Shot } : {}), radius });
         } else if (target) {
           const mul = target.vehicle ? def.vehicleDamageMul ?? 1 : 1;
           const ok = w.damage(target.id, def.damage * mul, e.id, "bullet", def.id);
           if (ok) {
-            w.emitNet({ type: "impact", x: hx, y: hy, blood: !!target.character, metal: !!target.vehicle });
+            w.emitNet({
+              type: "impact",
+              x: hx,
+              y: hy,
+              ...(h1Shot !== undefined ? { h: h1Shot } : {}),
+              blood: !!target.character,
+              metal: !!target.vehicle,
+            });
             if (target.character) {
               const kb =
                 def.id === "cartucheira" || def.id === "escopeta_tatica" ? 3.8
@@ -410,9 +569,16 @@ export const weaponSystem: System = {
               }
             }
           }
-        } else if (best < def.range - 0.01) {
-          const isMetalObs = hasMetalObstacleNear(w.map, hx, hy, 0.45);
-          w.emitNet({ type: "impact", x: hx, y: hy, blood: false, metal: isMetalObs });
+        } else if (use3dPitch ? hitEnv3D : best < def.range - 0.01) {
+          const isMetalObs = use3dPitch ? hitMetal3D : hasMetalObstacleNear(w.map, hx, hy, 0.45);
+          w.emitNet({
+            type: "impact",
+            x: hx,
+            y: hy,
+            ...(h1Shot !== undefined ? { h: h1Shot } : {}),
+            blood: false,
+            metal: isMetalObs,
+          });
         }
       }
     }

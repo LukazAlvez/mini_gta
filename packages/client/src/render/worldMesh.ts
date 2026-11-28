@@ -42,6 +42,16 @@ export interface CityMeshes {
     enableFade?: boolean,
   ): void;
   clampCameraSegment(ax: number, ay: number, az: number, bx: number, by: number, bz: number): number;
+  raycastBuildings(
+    ox: number,
+    oy: number,
+    oz: number,
+    dx: number,
+    dy: number,
+    dz: number,
+    maxDist: number,
+    minDist?: number,
+  ): number | null;
   setNight(nightFactor: number, rainWetness?: number): void;
   setWeather(rainWetness: number): void;
   hideTrashProp(propId: number): void;
@@ -1814,6 +1824,41 @@ if (occFade > 0.001 && occBayer4x4(gl_FragCoord.xy) < occFade) {
         }
       }
       return bestT < 1 ? Math.max(0.16, bestT - 0.02) : 1;
+    },
+    raycastBuildings(
+      ox: number,
+      oy: number,
+      oz: number,
+      dx: number,
+      dy: number,
+      dz: number,
+      maxDist: number,
+      minDist = 0,
+    ): number | null {
+      const sdx = dx * maxDist;
+      const sdy = dy * maxDist;
+      const sdz = dz * maxDist;
+      const bx = ox + sdx;
+      const bz = oz + sdz;
+      const minX = Math.min(ox, bx);
+      const maxX = Math.max(ox, bx);
+      const minZ = Math.min(oz, bz);
+      const maxZ = Math.max(oz, bz);
+      let bestDist = maxDist;
+      let hit = false;
+      for (let i = 0; i < buildingBoxes.length; i++) {
+        const box = buildingBoxes[i];
+        if (box.x1 < minX || box.x0 > maxX || box.z1 < minZ || box.z0 > maxZ) continue;
+        const tNorm = raySegmentAABBEntry(ox, oy, oz, sdx, sdy, sdz, box.x0, box.y0, box.z0, box.x1, box.y1, box.z1);
+        if (tNorm !== null) {
+          const hitDist = tNorm * maxDist;
+          if (hitDist >= minDist && hitDist < bestDist) {
+            bestDist = hitDist;
+            hit = true;
+          }
+        }
+      }
+      return hit ? bestDist : null;
     },
     setNight(nightFactor: number, rainWetness = 0) {
       const nf = Math.max(0, Math.min(1, nightFactor));

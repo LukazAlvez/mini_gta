@@ -13,8 +13,10 @@ import {
   getAllServicePoints,
   getInteriorLayout,
   lerp,
+  rayCylinder3D,
   SANDBOX_CATALOG_MAP,
   terrainSlopeAt,
+  vehicleCircles,
   wrapAngle,
   type ActiveJobState,
   type CharacterAppearance,
@@ -162,6 +164,8 @@ interface CharVisual {
   recoil: number;
   meleeSwing: number;
   meleeDir: number;
+  wasAirborne: boolean;
+  peakAirY: number;
   isHostile: boolean;
   appearance: CharacterAppearance;
   appearanceKey: string;
@@ -391,6 +395,10 @@ export class WorldRenderer {
   private _upVec = new THREE.Vector3(0, 1, 0);
   private _slopeNormal = new THREE.Vector3();
   private _slopeQuat = new THREE.Quaternion();
+  private lastTpsAimTarget = new THREE.Vector3();
+  private hasTpsAimTarget = false;
+  private lastLocalAimPitch = 0;
+  private _tpsMuzzleScratch = new THREE.Vector3();
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -712,6 +720,8 @@ export class WorldRenderer {
       recoil: 0,
       meleeSwing: 0,
       meleeDir: 1,
+      wasAirborne: false,
+      peakAirY: 0,
       isHostile: hostile,
       appearance,
       appearanceKey: appearanceKey(appearance),
@@ -1041,10 +1051,15 @@ export class WorldRenderer {
     localSkid: number;
     sirenSound: { active: boolean; dist: number };
     garageDoorTriggered: boolean;
+    localJumped: boolean;
+    localLandIntensity: number;
   } {
     this.elapsed += dt;
     this.city.update(worldTime);
     this.effects.update(dt);
+
+    let localJumped = false;
+    let localLandIntensity = 0;
 
     const seenChars = new Set<number>();
     const seenVehicles = new Set<number>();
@@ -1548,13 +1563,20 @@ export class WorldRenderer {
       let inMoto = false;
       let openPassengerCanAim = false;
       let faceAngle = c.aim;
+      const dead = !!e.health?.dead;
       const isSwimming = !inInterior && !v?.vehicle && !!c.swimming;
+      const rawAirY = c.airY ?? 0;
+      const airY = !dead && !v?.vehicle && !isSwimming ? rawAirY : 0;
+
       if (v?.vehicle) {
+        vis.rig.root.position.y = 0;
         const def = this.content.vehicle(v.vehicle.defId);
         const inPickupBed = def.id === "caminhonete" && c.seat >= 2;
         const openCabModel = def.model === "trator" || def.model === "empilhadeira";
         if (def.kind === "car" && !inPickupBed && !openCabModel) {
           vis.group.visible = false;
+          vis.wasAirborne = false;
+          vis.peakAirY = 0;
           continue;
         }
         inMoto = true;
@@ -1599,6 +1621,7 @@ export class WorldRenderer {
       } else {
         vis.group.visible = true;
         if (isSwimming) {
+          vis.rig.root.position.y = 0;
           const swimBob = Math.sin(this.elapsed * 2.8 + vis.phaseOffset) * 0.035;
           const swimY = c.moving ? -0.52 : -0.64;
           vis.group.position.set(e.t.x, swimY + swimBob, e.t.y);
@@ -1607,13 +1630,33 @@ export class WorldRenderer {
           }
         } else {
           vis.group.position.set(e.t.x, inInterior ? 0 : this.groundY(e.t.x, e.t.y), e.t.y);
+          vis.rig.root.position.y = airY;
         }
       }
 
-      const dead = !!e.health?.dead;
+      const airNow = !v?.vehicle && !isSwimming && !dead && (airY > 0.04 || (c.airVelY ?? 0) > 0.35);
+      if (airNow && !vis.wasAirborne) {
+        vis.peakAirY = airY;
+        this.effects.addJumpDust(e.t.x, e.t.y, 0.7);
+        if (e.id === localEntityId) localJumped = true;
+      } else if (airNow) {
+        vis.peakAirY = Math.max(vis.peakAirY, airY);
+      } else if (!airNow && vis.wasAirborne) {
+        const landInt = clamp(0.6 + vis.peakAirY * 0.6, 0.6, 1.3);
+        this.effects.addJumpDust(e.t.x, e.t.y, landInt);
+        if (e.id === localEntityId) localLandIntensity = Math.max(localLandIntensity, landInt);
+        vis.peakAirY = 0;
+      }
+      vis.wasAirborne = airNow;
+
       vis.lastDead = dead;
       const inVehicle = !!v?.vehicle;
       vis.shadow.visible = !dead && !inVehicle && !isSwimming;
+      const shScale = clamp(1 - airY * 0.28, 0.5, 1);
+      vis.shadow.scale.setScalar(shScale);
+      (vis.shadow.material as THREE.MeshBasicMaterial).opacity = 0.32 * shScale;
+      vis.hpBg.position.y = 1.98 + airY;
+      if (vis.tag) vis.tag.position.y = 2.15 + airY;
       if (!inInterior && !inVehicle && !isSwimming && !dead) {
         const sl = terrainSlopeAt(this.map, e.t.x, e.t.y);
         const ny = Math.sqrt(Math.max(0.02, 1 - sl.nx * sl.nx - sl.nz * sl.nz));
@@ -1630,6 +1673,8 @@ export class WorldRenderer {
       const activeSlot = c.current >= 0 ? c.weapons[c.current] : undefined;
       const holdingWeapon = !dead && !isSwimming && !!activeSlot && (!inVehicle || (openPassengerCanAim && c.aiming));
       const weaponDef = holdingWeapon && activeSlot ? this.content.weapon(activeSlot.defId) : null;
+      const charAimPitch =
+        e.id === localEntityId && this.cameraMode === "tps" ? this.lastLocalAimPitch : (c.aimPitch ?? 0);
 
       updateVoxelCharacterPose(vis.rig, {
         faceAngle: wrapAngle(faceAngle),
@@ -1638,6 +1683,10 @@ export class WorldRenderer {
         swimming: isSwimming,
         vx: e.vel.x,
         vz: e.vel.y,
+        airY,
+        airVelY: !dead && !inVehicle && !isSwimming ? (c.airVelY ?? 0) : 0,
+        jumpKind: c.jumpKind,
+        aimPitch: charAimPitch,
         inMoto,
         dead,
         deadRollSign: vis.deadRollSign,
@@ -1675,7 +1724,7 @@ export class WorldRenderer {
       }
       if (vis.tag) vis.tag.visible = !dead;
       if (e.id === localEntityId && !inVehicle && this.tpsBlend > 0.6) {
-        this._tpsCharPos.set(e.t.x, vis.group.position.y + 1.3, e.t.y);
+        this._tpsCharPos.set(e.t.x, vis.group.position.y + airY + 1.3, e.t.y);
         if (this.camera.position.distanceTo(this._tpsCharPos) < 0.75) {
           vis.group.visible = false;
         }
@@ -1757,9 +1806,34 @@ export class WorldRenderer {
         gy = mPos.y;
         oz = mPos.z;
       }
-      const ex = ox + Math.cos(ang) * dist;
-      const ez = oz + Math.sin(ang) * dist;
-      const ey = this.activeInteriorId ? gy : this.groundY(ex, ez) + 0.96;
+      let ex: number;
+      let ey: number;
+      let ez: number;
+      if (this.cameraMode === "tps" && this.hasTpsAimTarget) {
+        const dx = this.lastTpsAimTarget.x - ox;
+        const dy = this.lastTpsAimTarget.y - gy;
+        const dz = this.lastTpsAimTarget.z - oz;
+        const tLen = Math.hypot(dx, dy, dz);
+        if (tLen > 0.05) {
+          const rDist = Math.min(dist, tLen);
+          ex = ox + (dx / tLen) * rDist;
+          ey = gy + (dy / tLen) * rDist;
+          ez = oz + (dz / tLen) * rDist;
+        } else {
+          ex = ox + Math.cos(ang) * dist;
+          ey = gy;
+          ez = oz + Math.sin(ang) * dist;
+        }
+      } else if (lc!.aimPitch !== undefined) {
+        const cp = Math.cos(lc!.aimPitch);
+        ex = ox + Math.cos(ang) * cp * dist;
+        ey = gy + Math.sin(lc!.aimPitch) * dist;
+        ez = oz + Math.sin(ang) * cp * dist;
+      } else {
+        ex = ox + Math.cos(ang) * dist;
+        ez = oz + Math.sin(ang) * dist;
+        ey = this.activeInteriorId ? gy : this.groundY(ex, ez) + 0.96;
+      }
       const posAttr = this.aimLaser.geometry.attributes.position as THREE.BufferAttribute;
       posAttr.setXYZ(0, ox, gy, oz);
       posAttr.setXYZ(1, ex, ey, ez);
@@ -1822,7 +1896,7 @@ export class WorldRenderer {
         ? 0
         : targetEnt.vehicle?.defId && this.content.vehicle(targetEnt.vehicle.defId).kind === "boat"
           ? 0.03
-          : this.groundY(targetEnt.t.x, targetEnt.t.y);
+          : this.groundY(targetEnt.t.x, targetEnt.t.y) + (!targetEnt.vehicle ? (local?.character?.airY ?? 0) * 0.65 : 0);
       if (Math.hypot(tx - this.camFocus.x, tz - this.camFocus.z) > 24) {
         this.camFocus.set(tx, ty, tz);
       } else {
@@ -1908,7 +1982,8 @@ export class WorldRenderer {
         shoulder = isAimingNow ? 0.48 : 0;
       } else {
         const swimOff = local?.character?.swimming ? -0.55 : 0;
-        pivotY = this.camFocus.y + lerp(1.36, 1.46, this.tpsAdsBlend) + swimOff;
+        const jumpCamY = (local?.character?.airY ?? 0) * 0.35;
+        pivotY = this.camFocus.y + lerp(1.36, 1.46, this.tpsAdsBlend) + swimOff + jumpCamY;
         dist = inInterior
           ? lerp(2.9, 2.0, this.tpsAdsBlend)
           : lerp(4.3, 2.5, this.tpsAdsBlend) * this.camScale;
@@ -1918,6 +1993,15 @@ export class WorldRenderer {
       const ax = this.camFocus.x + rx * shoulder;
       const ay = pivotY;
       const az = this.camFocus.z + rz * shoulder;
+      if (!hideWorld && sinP < -0.05) {
+        const estX = ax - fx * cosP * dist;
+        const estZ = az - fz * cosP * dist;
+        const hUnder = this.groundY(estX, estZ);
+        const maxDistGround = (hUnder + 0.45 - ay) / sinP;
+        if (maxDistGround > 0) {
+          dist = Math.min(dist, Math.max(1.15, maxDistGround));
+        }
+      }
       const wantX = ax - fx * cosP * dist;
       const wantY = ay + sinP * dist;
       const wantZ = az - fz * cosP * dist;
@@ -2292,6 +2376,8 @@ export class WorldRenderer {
       localSkid,
       sirenSound: { active: sirenDist < 90, dist: sirenDist },
       garageDoorTriggered,
+      localJumped,
+      localLandIntensity,
     };
   }
 
@@ -2326,6 +2412,162 @@ export class WorldRenderer {
     return Math.atan2(hit.z - playerY, hit.x - playerX);
   }
 
+  /**
+   * Calcula mira 3D completa (yaw `aim` e pitch vertical `aimPitch`) a partir da retícula
+   * na câmera de 3ª pessoa, convergindo no primeiro alvo real (terreno, prédio, NPC ou veículo).
+   */
+  screenToWorldAim3D(
+    ndcX: number,
+    ndcY: number,
+    playerX: number,
+    playerY: number,
+    playerAirY: number,
+    localEntityId: number | null,
+    localVehicleId: number | null,
+    entities: NetEntity[],
+  ): { aim: number; aimPitch?: number } {
+    if (this.cameraMode !== "tps") {
+      this.hasTpsAimTarget = false;
+      this.lastLocalAimPitch = 0;
+      return { aim: this.screenToWorldAim(ndcX, ndcY, playerX, playerY) };
+    }
+
+    const baseY = this.activeInteriorId ? 0 : this.groundY(playerX, playerY);
+    let originY = baseY + playerAirY + 1.15;
+    if (localVehicleId != null) {
+      const veh = entities.find((e) => e.id === localVehicleId);
+      if (veh?.vehicle) {
+        const vDef = this.content.vehicle(veh.vehicle.defId);
+        const vGround = vDef.kind === "boat" ? 0.03 : baseY;
+        originY = vGround + (veh.vehicle.airY ?? 0) + vDef.height * 0.65;
+      }
+    }
+
+    this.raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), this.camera);
+    const ray = this.raycaster.ray;
+    const proj =
+      (playerX - ray.origin.x) * ray.direction.x +
+      (originY - ray.origin.y) * ray.direction.y +
+      (playerY - ray.origin.z) * ray.direction.z;
+    const tMin = Math.max(0.5, proj + 0.35);
+
+    let bestT = 85;
+    let hitSomething = false;
+
+    if (!this.activeInteriorId) {
+      const gHits = this.raycaster.intersectObjects(this.city.groundMeshes, false);
+      for (let i = 0; i < gHits.length; i++) {
+        if (gHits[i].distance >= tMin && gHits[i].distance < bestT) {
+          bestT = gHits[i].distance;
+          hitSomething = true;
+          break;
+        }
+      }
+
+      const bDist = this.city.raycastBuildings(
+        ray.origin.x,
+        ray.origin.y,
+        ray.origin.z,
+        ray.direction.x,
+        ray.direction.y,
+        ray.direction.z,
+        bestT,
+        tMin,
+      );
+      if (bDist !== null && bDist < bestT) {
+        bestT = bDist;
+        hitSomething = true;
+      }
+    }
+
+    for (let i = 0; i < entities.length; i++) {
+      const e = entities[i];
+      if (e.character) {
+        if (e.id === localEntityId || e.health?.dead || e.character.vehicleId != null) continue;
+        const eBase =
+          (e.character.interiorId != null ? 0 : this.groundY(e.t.x, e.t.y)) + (e.character.airY ?? 0);
+        const t = rayCylinder3D(
+          ray.origin.x,
+          ray.origin.z,
+          ray.origin.y,
+          ray.direction.x,
+          ray.direction.z,
+          ray.direction.y,
+          e.t.x,
+          e.t.y,
+          0.5,
+          eBase,
+          eBase + 1.65,
+          bestT,
+          tMin,
+        );
+        if (t !== null && t < bestT) {
+          bestT = t;
+          hitSomething = true;
+        }
+      } else if (e.vehicle) {
+        if (e.id === localVehicleId) continue;
+        const vDef = this.content.vehicle(e.vehicle.defId);
+        const vBase =
+          (vDef.kind === "boat" ? 0.03 : this.groundY(e.t.x, e.t.y)) + (e.vehicle.airY ?? 0);
+        const vTop = vBase + vDef.height;
+        const circles = vehicleCircles(e, this.content);
+        for (let k = 0; k < circles.length; k++) {
+          const c = circles[k];
+          const t = rayCylinder3D(
+            ray.origin.x,
+            ray.origin.z,
+            ray.origin.y,
+            ray.direction.x,
+            ray.direction.z,
+            ray.direction.y,
+            c.x,
+            c.y,
+            c.r,
+            vBase,
+            vTop,
+            bestT,
+            tMin,
+          );
+          if (t !== null && t < bestT) {
+            bestT = t;
+            hitSomething = true;
+          }
+        }
+      }
+    }
+
+    const targetDist = hitSomething ? bestT : 60;
+    const tx = ray.origin.x + ray.direction.x * targetDist;
+    const ty = ray.origin.y + ray.direction.y * targetDist;
+    const tz = ray.origin.z + ray.direction.z * targetDist;
+    this.lastTpsAimTarget.set(tx, ty, tz);
+    this.hasTpsAimTarget = true;
+
+    const dx = tx - playerX;
+    const dy = ty - originY;
+    const dz = tz - playerY;
+    const horiz = Math.hypot(dx, dz);
+    const aim = Math.atan2(dz, dx);
+    const aimPitch = clamp(Math.atan2(dy, Math.max(0.15, horiz)), -1.15, 1.15);
+    this.lastLocalAimPitch = aimPitch;
+    return { aim, aimPitch };
+  }
+
+  /** Retorna a posição 3D mundial da ponta do cano da arma atual de um personagem visível. */
+  getCharacterMuzzleWorldPos(entityId: number): { x: number; y: number; z: number } | null {
+    const vis = this.chars.get(entityId);
+    if (!vis || !vis.group.visible || !vis.rig.weaponGroup || !vis.rig.weaponAsset) return null;
+    vis.group.updateMatrixWorld(true);
+    this._tpsMuzzleScratch.set(vis.rig.weaponAsset.muzzleX, 0.06, 0);
+    vis.rig.weaponGroup.localToWorld(this._tpsMuzzleScratch);
+    return {
+      x: this._tpsMuzzleScratch.x,
+      y: this._tpsMuzzleScratch.y,
+      z: this._tpsMuzzleScratch.z,
+    };
+  }
+
   get isThirdPerson(): boolean {
     return this.cameraMode === "tps";
   }
@@ -2336,7 +2578,7 @@ export class WorldRenderer {
 
   addThirdPersonLook(dxRad: number, dyRad: number) {
     this.tpsYaw = wrapAngle(this.tpsYaw + dxRad);
-    this.tpsPitch = clamp(this.tpsPitch + dyRad, -0.22, 0.68);
+    this.tpsPitch = clamp(this.tpsPitch + dyRad, -0.85, 0.92);
     this.tpsIdleMouseTime = 0;
   }
 

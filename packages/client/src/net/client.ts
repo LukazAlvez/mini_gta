@@ -357,7 +357,16 @@ export class NetClient {
             },
             character:
               curr.character && prev.character
-                ? { ...curr.character, aim: lerpAngle(prev.character.aim, curr.character.aim, alpha) }
+                ? {
+                    ...curr.character,
+                    aim: lerpAngle(prev.character.aim, curr.character.aim, alpha),
+                    airY: lerp(prev.character.airY ?? 0, curr.character.airY ?? 0, alpha),
+                    airVelY: lerp(prev.character.airVelY ?? 0, curr.character.airVelY ?? 0, alpha),
+                    aimPitch:
+                      curr.character.aimPitch !== undefined && prev.character.aimPitch !== undefined
+                        ? lerp(prev.character.aimPitch, curr.character.aimPitch, alpha)
+                        : curr.character.aimPitch,
+                  }
                 : curr.character,
           };
         });
@@ -371,7 +380,8 @@ export class NetClient {
 
     return latest.snap.entities.map((e) => {
       if (e.health?.dead) return e;
-      if (Math.abs(e.vel.x) < 0.02 && Math.abs(e.vel.y) < 0.02) return e;
+      const charAirborne = e.character && ((e.character.airY ?? 0) > 0.001 || (e.character.airVelY ?? 0) > 0.01);
+      if (Math.abs(e.vel.x) < 0.02 && Math.abs(e.vel.y) < 0.02 && !charAirborne) return e;
       return {
         ...e,
         t: {
@@ -379,6 +389,14 @@ export class NetClient {
           x: e.t.x + e.vel.x * extraSec,
           y: e.t.y + e.vel.y * extraSec,
         },
+        ...(charAirborne && e.character
+          ? {
+              character: {
+                ...e.character,
+                airY: Math.max(0, (e.character.airY ?? 0) + (e.character.airVelY ?? 0) * extraSec),
+              },
+            }
+          : {}),
       };
     });
   }

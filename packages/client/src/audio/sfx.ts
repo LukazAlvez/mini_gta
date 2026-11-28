@@ -695,4 +695,21 @@ export class Sfx {
     this.playNoise(0.28, 3200, "highpass", 0.13, 0, 0.9);
     this.playNoise(0.24, 1400, "bandpass", 0.09, 0.03, 1.2);
   }
+
+  /** Impulso suave ao pular. */
+  playJump() {
+    if (this.muted || !this.ctx || this.ctx.state !== "running") return;
+    if (this.playCustom("pulo", 0.48)) return;
+    this.playTone("sine", 140, 235, 0.09, 0.065);
+    this.playNoise(0.08, 900, "bandpass", 0.055, 0, 1.1);
+  }
+
+  /** Impacto abafado nos pés ao aterrissar do pulo. */
+  playLand(intensity = 1) {
+    if (this.muted || !this.ctx || this.ctx.state !== "running") return;
+    const vol = Math.max(0.2, Math.min(1, intensity));
+    if (this.playCustom("pouso", 0.45 * vol)) return;
+    this.playTone("triangle", 95, 42, 0.08, 0.09 * vol);
+    this.playNoise(0.07, 420, "lowpass", 0.07 * vol);
+  }
 }

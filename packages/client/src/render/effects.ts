@@ -426,7 +426,7 @@ export class Effects {
     slot.active = true;
   }
 
-  addShot(x0: number, y0: number, x1: number, y1: number, color: string) {
+  addShot(x0: number, y0: number, x1: number, y1: number, color: string, h0?: number, h1?: number) {
     let slot: TracerSlot;
     if (this.tracerCount < MAX_TRACERS) {
       slot = this.tracers[this.tracerCount++];
@@ -435,12 +435,14 @@ export class Effects {
     }
     const g0 = this.gy(x0, y0);
     const g1 = this.gy(x1, y1);
+    const yStart = h0 ?? g0 + 1.05;
+    const yEnd = h1 ?? g1 + 1.0;
     this.tmpColor.set(color);
     slot.x0 = x0;
-    slot.y0 = g0 + 1.05;
+    slot.y0 = yStart;
     slot.z0 = y0;
     slot.x1 = x1;
-    slot.y1 = g1 + 1.0;
+    slot.y1 = yEnd;
     slot.z1 = y1;
     slot.r = this.tmpColor.r;
     slot.g = this.tmpColor.g;
@@ -448,7 +450,7 @@ export class Effects {
     slot.age = 0;
     slot.life = 0.085;
 
-    this.claimLight(x0, g0 + 1.25, y0, 0xffcb6b, 6.2, 10, 0.075, FLASH_LIGHT_COUNT - 1);
+    this.claimLight(x0, yStart + 0.15, y0, 0xffcb6b, 6.2, 10, 0.075, FLASH_LIGHT_COUNT - 1);
 
     // Cápsula dourada ejetada para a direita da arma
     const dx = x1 - x0;
@@ -458,7 +460,7 @@ export class Effects {
     const rz = dx / len;
     this.spawnParticle({
       x: x0,
-      y: g0 + 1.12,
+      y: yStart + 0.05,
       z: y0,
       vx: rx * (1.8 + Math.random() * 1.4) + (Math.random() - 0.5) * 0.6,
       vy: 2.3 + Math.random() * 1.3,
@@ -475,8 +477,9 @@ export class Effects {
     });
   }
 
-  addImpact(x: number, y: number, blood: boolean, metal = false) {
+  addImpact(x: number, y: number, blood: boolean, metal = false, h?: number) {
     const g = this.gy(x, y);
+    const yImp = h ?? g + (metal ? 0.85 : 0.9);
     const count = blood ? 3 : metal ? 4 : 3;
     for (let i = 0; i < count; i++) {
       const col = blood
@@ -488,7 +491,7 @@ export class Effects {
       const spd = (metal ? 3.5 : 1.5) + Math.random() * (metal ? 4.8 : 3.5);
       this.spawnParticle({
         x,
-        y: g + (metal ? 0.85 : 0.9),
+        y: yImp,
         z: y,
         vx: Math.cos(a) * spd,
         vy: (metal ? 2.2 : 1.5) + Math.random() * (metal ? 3.2 : 2.5),
@@ -502,15 +505,18 @@ export class Effects {
     }
   }
 
-  addExplosion(x: number, y: number, radius: number) {
+  addExplosion(x: number, y: number, radius: number, h?: number) {
     const g = this.gy(x, y);
-    this.spawnDiscDecal(x, g + 0.048, y, Math.max(2.2, radius * 0.56), 0x151311, 0.72, 34, 24);
+    const yExp = h ?? g + 0.8;
+    if (Math.abs(yExp - g) < 2.5) {
+      this.spawnDiscDecal(x, g + 0.048, y, Math.max(2.2, radius * 0.56), 0x151311, 0.72, 34, 24);
+    }
 
     // Ativa bola de fogo do pool sem criar material nem geometria
     let core = this.cores.find((c) => !c.mesh.visible);
     if (!core) core = this.cores[0];
     core.mesh.visible = true;
-    core.mesh.position.set(x, g + 0.8, y);
+    core.mesh.position.set(x, yExp, y);
     core.startScale = 0.8;
     core.endScale = radius * 0.78;
     core.mesh.scale.setScalar(0.8);
@@ -518,7 +524,7 @@ export class Effects {
     core.age = 0;
     core.life = 0.42;
 
-    this.claimLight(x, g + 2.2, y, 0xff8c24, 18, radius * 4, 0.45, FLASH_LIGHT_COUNT - 1);
+    this.claimLight(x, yExp + 1.4, y, 0xff8c24, 18, radius * 4, 0.45, FLASH_LIGHT_COUNT - 1);
 
     for (let i = 0; i < 18; i++) {
       const fire = i < 10;
@@ -527,7 +533,7 @@ export class Effects {
       const spd = 2 + Math.random() * 6;
       this.spawnParticle({
         x: x + (Math.random() - 0.5) * 1.2,
-        y: g + 0.5,
+        y: Math.max(g + 0.25, yExp - 0.3),
         z: y + (Math.random() - 0.5) * 1.2,
         vx: Math.cos(a) * spd,
         vy: (fire ? 4 : 3) + Math.random() * 5,
@@ -727,7 +733,16 @@ export class Effects {
   }
 
   /** Traça a garrafa incendiária e cria foco de chamas contínuas no solo. */
-  addMolotov(x0: number, y0: number, x1: number, y1: number, radius: number, duration: number) {
+  addMolotov(
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+    radius: number,
+    duration: number,
+    h0?: number,
+    h1?: number,
+  ) {
     let slot: TracerSlot;
     if (this.tracerCount < MAX_TRACERS) {
       slot = this.tracers[this.tracerCount++];
@@ -738,10 +753,10 @@ export class Effects {
     const g1 = this.gy(x1, y1);
     this.tmpColor.setHex(0xff8c24);
     slot.x0 = x0;
-    slot.y0 = g0 + 1.2;
+    slot.y0 = h0 ?? g0 + 1.2;
     slot.z0 = y0;
     slot.x1 = x1;
-    slot.y1 = g1 + 0.35;
+    slot.y1 = h1 ?? g1 + 0.35;
     slot.z1 = y1;
     slot.r = this.tmpColor.r;
     slot.g = this.tmpColor.g;
@@ -751,6 +766,29 @@ export class Effects {
 
     this.spawnDiscDecal(x1, g1 + 0.048, y1, radius * 0.92, 0x1a120d, 0.65, duration + 18, duration + 10);
     this.firePatches.push({ x: x1, y: y1, radius, age: 0, life: duration, emitAcc: 0 });
+  }
+
+  /** Poeira leve nos pés ao saltar ou aterrissar no chão. */
+  addJumpDust(x: number, y: number, intensity = 1) {
+    const g = this.gy(x, y);
+    const count = Math.round(4 + Math.min(4, intensity * 3));
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spd = (0.7 + Math.random() * 1.4) * Math.max(0.6, intensity);
+      this.spawnParticle({
+        x: x + Math.cos(a) * 0.18,
+        y: g + 0.08,
+        z: y + Math.sin(a) * 0.18,
+        vx: Math.cos(a) * spd,
+        vy: 0.35 + Math.random() * 0.55,
+        vz: Math.sin(a) * spd,
+        gravity: 2.2,
+        life: 0.28 + Math.random() * 0.16,
+        startScale: 0.14 * Math.max(0.7, intensity),
+        endScale: 0.36 * Math.max(0.7, intensity),
+        color: i % 2 === 0 ? 0xd6cfc2 : 0xb8af9f,
+      });
+    }
   }
 
   update(dt: number) {
