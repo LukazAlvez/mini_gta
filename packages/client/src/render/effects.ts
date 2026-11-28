@@ -158,6 +158,41 @@ export class Effects {
   private tmpQuat = new THREE.Quaternion();
   private tmpEuler = new THREE.Euler();
   private tmpScale = new THREE.Vector3();
+  private groundYFn: ((x: number, z: number) => number) | null = null;
+  private slopeFn: ((x: number, z: number) => { nx: number; nz: number }) | null = null;
+  private tmpUp = new THREE.Vector3(0, 1, 0);
+  private tmpNormal = new THREE.Vector3();
+  private tmpSlopeQuat = new THREE.Quaternion();
+  private tmpYawQuat = new THREE.Quaternion();
+
+  setGroundHeightFn(
+    heightFn: (x: number, z: number) => number,
+    slopeFn?: (x: number, z: number) => { nx: number; nz: number },
+  ) {
+    this.groundYFn = heightFn;
+    this.slopeFn = slopeFn ?? null;
+  }
+
+  private gy(x: number, z: number): number {
+    return this.groundYFn ? this.groundYFn(x, z) : 0;
+  }
+
+  private orientDecalOnSlope(mesh: THREE.Mesh, x: number, z: number, yaw = 0) {
+    if (this.slopeFn) {
+      const sl = this.slopeFn(x, z);
+      const ny = Math.sqrt(Math.max(0.02, 1 - sl.nx * sl.nx - sl.nz * sl.nz));
+      this.tmpNormal.set(sl.nx, ny, sl.nz).normalize();
+      this.tmpSlopeQuat.setFromUnitVectors(this.tmpUp, this.tmpNormal);
+    } else {
+      this.tmpSlopeQuat.identity();
+    }
+    if (yaw !== 0) {
+      this.tmpYawQuat.setFromAxisAngle(this.tmpUp, yaw);
+      mesh.quaternion.copy(this.tmpSlopeQuat).multiply(this.tmpYawQuat);
+    } else {
+      mesh.quaternion.copy(this.tmpSlopeQuat);
+    }
+  }
 
   constructor() {
     // 1. Pool fixo de luzes (3 para disparos/explosões + slot final compartilhado p/ fogo de molotov)
@@ -364,6 +399,7 @@ export class Effects {
     const slot = this.discDecals[this.discCursor];
     this.discCursor = (this.discCursor + 1) % MAX_DISC_DECALS;
     slot.mesh.position.set(x, y, z);
+    this.orientDecalOnSlope(slot.mesh, x, z, 0);
     slot.mesh.scale.setScalar(scale);
     slot.mesh.visible = true;
     slot.mat.color.setHex(colorHex);
@@ -379,7 +415,7 @@ export class Effects {
     const slot = this.skidDecals[this.skidCursor];
     this.skidCursor = (this.skidCursor + 1) % MAX_SKID_DECALS;
     slot.mesh.position.set(x, y, z);
-    slot.mesh.rotation.y = -rot;
+    this.orientDecalOnSlope(slot.mesh, x, z, -rot);
     slot.mesh.scale.set(0.95, 1, trackWidth);
     slot.mesh.visible = true;
     slot.mat.opacity = opacity;
@@ -397,12 +433,14 @@ export class Effects {
     } else {
       slot = this.tracers[0];
     }
+    const g0 = this.gy(x0, y0);
+    const g1 = this.gy(x1, y1);
     this.tmpColor.set(color);
     slot.x0 = x0;
-    slot.y0 = 1.05;
+    slot.y0 = g0 + 1.05;
     slot.z0 = y0;
     slot.x1 = x1;
-    slot.y1 = 1.0;
+    slot.y1 = g1 + 1.0;
     slot.z1 = y1;
     slot.r = this.tmpColor.r;
     slot.g = this.tmpColor.g;
@@ -410,7 +448,7 @@ export class Effects {
     slot.age = 0;
     slot.life = 0.085;
 
-    this.claimLight(x0, 1.25, y0, 0xffcb6b, 6.2, 10, 0.075, FLASH_LIGHT_COUNT - 1);
+    this.claimLight(x0, g0 + 1.25, y0, 0xffcb6b, 6.2, 10, 0.075, FLASH_LIGHT_COUNT - 1);
 
     // Cápsula dourada ejetada para a direita da arma
     const dx = x1 - x0;
@@ -420,7 +458,7 @@ export class Effects {
     const rz = dx / len;
     this.spawnParticle({
       x: x0,
-      y: 1.12,
+      y: g0 + 1.12,
       z: y0,
       vx: rx * (1.8 + Math.random() * 1.4) + (Math.random() - 0.5) * 0.6,
       vy: 2.3 + Math.random() * 1.3,
@@ -438,6 +476,7 @@ export class Effects {
   }
 
   addImpact(x: number, y: number, blood: boolean, metal = false) {
+    const g = this.gy(x, y);
     const count = blood ? 3 : metal ? 4 : 3;
     for (let i = 0; i < count; i++) {
       const col = blood
@@ -449,7 +488,7 @@ export class Effects {
       const spd = (metal ? 3.5 : 1.5) + Math.random() * (metal ? 4.8 : 3.5);
       this.spawnParticle({
         x,
-        y: metal ? 0.85 : 0.9,
+        y: g + (metal ? 0.85 : 0.9),
         z: y,
         vx: Math.cos(a) * spd,
         vy: (metal ? 2.2 : 1.5) + Math.random() * (metal ? 3.2 : 2.5),
@@ -464,13 +503,14 @@ export class Effects {
   }
 
   addExplosion(x: number, y: number, radius: number) {
-    this.spawnDiscDecal(x, 0.038, y, Math.max(2.2, radius * 0.56), 0x151311, 0.72, 34, 24);
+    const g = this.gy(x, y);
+    this.spawnDiscDecal(x, g + 0.048, y, Math.max(2.2, radius * 0.56), 0x151311, 0.72, 34, 24);
 
     // Ativa bola de fogo do pool sem criar material nem geometria
     let core = this.cores.find((c) => !c.mesh.visible);
     if (!core) core = this.cores[0];
     core.mesh.visible = true;
-    core.mesh.position.set(x, 0.8, y);
+    core.mesh.position.set(x, g + 0.8, y);
     core.startScale = 0.8;
     core.endScale = radius * 0.78;
     core.mesh.scale.setScalar(0.8);
@@ -478,7 +518,7 @@ export class Effects {
     core.age = 0;
     core.life = 0.42;
 
-    this.claimLight(x, 2.2, y, 0xff8c24, 18, radius * 4, 0.45, FLASH_LIGHT_COUNT - 1);
+    this.claimLight(x, g + 2.2, y, 0xff8c24, 18, radius * 4, 0.45, FLASH_LIGHT_COUNT - 1);
 
     for (let i = 0; i < 18; i++) {
       const fire = i < 10;
@@ -487,7 +527,7 @@ export class Effects {
       const spd = 2 + Math.random() * 6;
       this.spawnParticle({
         x: x + (Math.random() - 0.5) * 1.2,
-        y: 0.5,
+        y: g + 0.5,
         z: y + (Math.random() - 0.5) * 1.2,
         vx: Math.cos(a) * spd,
         vy: (fire ? 4 : 3) + Math.random() * 5,
@@ -504,7 +544,7 @@ export class Effects {
   addSmoke(x: number, y: number, fire: boolean) {
     this.spawnParticle({
       x: x + (Math.random() - 0.5) * 0.5,
-      y: 0.9,
+      y: this.gy(x, y) + 0.9,
       z: y + (Math.random() - 0.5) * 0.5,
       vx: (Math.random() - 0.5) * 0.8,
       vy: fire ? 3.2 : 2.1,
@@ -520,7 +560,7 @@ export class Effects {
   /** Marca dupla de pneu derrapando no asfalto. */
   addSkidmark(x: number, y: number, rot: number, trackWidth = 1.25, intensity = 0.7) {
     const opacity = Math.min(0.55, 0.22 + intensity * 0.3);
-    this.spawnSkidDecal(x, 0.036, y, rot, trackWidth, opacity);
+    this.spawnSkidDecal(x, this.gy(x, y) + 0.048, y, rot, trackWidth, opacity);
   }
 
   /** Fumaça de pneu em derrapagem ou arranque. */
@@ -528,7 +568,7 @@ export class Effects {
     void intensity;
     this.spawnParticle({
       x: x + (Math.random() - 0.5) * 0.6,
-      y: 0.25,
+      y: this.gy(x, y) + 0.25,
       z: y + (Math.random() - 0.5) * 0.6,
       vx: (Math.random() - 0.5) * 1.4,
       vy: 0.7 + Math.random() * 0.7,
@@ -570,10 +610,11 @@ export class Effects {
   addNitroFlame(x: number, y: number, rot: number, length: number) {
     const bx = x - Math.cos(rot) * (length * 0.48);
     const bz = y - Math.sin(rot) * (length * 0.48);
+    const baseY = this.gy(bx, bz) + 0.26;
     for (let i = 0; i < 2; i++) {
       this.spawnParticle({
         x: bx + (Math.random() - 0.5) * 0.22,
-        y: 0.26,
+        y: baseY,
         z: bz + (Math.random() - 0.5) * 0.22,
         vx: -Math.cos(rot) * (4.5 + Math.random() * 2.5) + (Math.random() - 0.5) * 0.8,
         vy: 0.15 + Math.random() * 0.35,
@@ -589,10 +630,11 @@ export class Effects {
 
   /** Faíscas amarelas do aro raspando no chão quando há pneu furado. */
   addTireSparks(x: number, y: number) {
+    const g = this.gy(x, y);
     for (let i = 0; i < 2; i++) {
       this.spawnParticle({
         x: x + (Math.random() - 0.5) * 0.55,
-        y: 0.14,
+        y: g + 0.14,
         z: y + (Math.random() - 0.5) * 0.55,
         vx: (Math.random() - 0.5) * 3.8,
         vy: 1.5 + Math.random() * 2.2,
@@ -608,15 +650,16 @@ export class Effects {
 
   /** Estilhaços de objetos urbanos quebrados (sacos, caixas, entulho ou jato de hidrante). */
   addPropBreak(kind: string, x: number, y: number, vx: number, vy: number) {
+    const g = this.gy(x, y);
     if (kind === "hidrante") {
       this.geysers.push({ x, y, age: 0, life: 12, emitAcc: 0 });
-      this.spawnDiscDecal(x, 0.037, y, 2.6, 0x38bdf8, 0.36, 15, 10);
+      this.spawnDiscDecal(x, g + 0.048, y, 2.6, 0x38bdf8, 0.36, 15, 10);
 
       for (let i = 0; i < 8; i++) {
         const a = Math.random() * Math.PI * 2;
         this.spawnParticle({
           x,
-          y: 0.55,
+          y: g + 0.55,
           z: y,
           vx: vx * 0.5 + Math.cos(a) * (2.5 + Math.random() * 3),
           vy: 4.5 + Math.random() * 3.5,
@@ -643,7 +686,7 @@ export class Effects {
       const a = Math.random() * Math.PI * 2;
       this.spawnParticle({
         x: x + (Math.random() - 0.5) * 0.5,
-        y: 0.35,
+        y: g + 0.35,
         z: y + (Math.random() - 0.5) * 0.5,
         vx: vx * 0.55 + Math.cos(a) * (2 + Math.random() * 3.5),
         vy: 3.2 + Math.random() * 4.2,
@@ -661,12 +704,13 @@ export class Effects {
 
   /** Arco cortante do Facão do Cerrado. */
   addSlash(x: number, y: number, angle: number) {
+    const g = this.gy(x, y);
     for (let i = -2; i <= 2; i++) {
       const a = angle + i * 0.24;
       const dist = 0.85 + Math.abs(i) * 0.08;
       this.spawnParticle({
         x: x + Math.cos(a) * dist,
-        y: 1.0,
+        y: g + 1.0,
         z: y + Math.sin(a) * dist,
         vx: Math.cos(a) * 2.2,
         vy: 0.4,
@@ -690,12 +734,14 @@ export class Effects {
     } else {
       slot = this.tracers[0];
     }
+    const g0 = this.gy(x0, y0);
+    const g1 = this.gy(x1, y1);
     this.tmpColor.setHex(0xff8c24);
     slot.x0 = x0;
-    slot.y0 = 1.2;
+    slot.y0 = g0 + 1.2;
     slot.z0 = y0;
     slot.x1 = x1;
-    slot.y1 = 0.35;
+    slot.y1 = g1 + 0.35;
     slot.z1 = y1;
     slot.r = this.tmpColor.r;
     slot.g = this.tmpColor.g;
@@ -703,7 +749,7 @@ export class Effects {
     slot.age = 0;
     slot.life = 0.22;
 
-    this.spawnDiscDecal(x1, 0.038, y1, radius * 0.92, 0x1a120d, 0.65, duration + 18, duration + 10);
+    this.spawnDiscDecal(x1, g1 + 0.048, y1, radius * 0.92, 0x1a120d, 0.65, duration + 18, duration + 10);
     this.firePatches.push({ x: x1, y: y1, radius, age: 0, life: duration, emitAcc: 0 });
   }
 
@@ -723,7 +769,7 @@ export class Effects {
         hasActiveFire = true;
         fireLightSlot.light.color.setHex(0xff7722);
         fireLightSlot.light.distance = fp.radius * 4.2;
-        fireLightSlot.light.position.set(fp.x, 1.4, fp.y);
+        fireLightSlot.light.position.set(fp.x, this.gy(fp.x, fp.y) + 1.4, fp.y);
         fireLightSlot.light.intensity = (8 + Math.sin(fp.age * 19 + i) * 2.5) * fade;
       }
       fp.emitAcc += dt * 24;
@@ -732,10 +778,12 @@ export class Effects {
         const a = Math.random() * Math.PI * 2;
         const dist = Math.sqrt(Math.random()) * fp.radius * 0.88;
         const isSmoke = Math.random() < 0.25;
+        const px = fp.x + Math.cos(a) * dist;
+        const pz = fp.y + Math.sin(a) * dist;
         this.spawnParticle({
-          x: fp.x + Math.cos(a) * dist,
-          y: 0.14,
-          z: fp.y + Math.sin(a) * dist,
+          x: px,
+          y: this.gy(px, pz) + 0.14,
+          z: pz,
           vx: (Math.random() - 0.5) * 0.9,
           vy: (isSmoke ? 2.4 : 3.1) + Math.random() * 1.6,
           vz: (Math.random() - 0.5) * 0.9,
@@ -760,6 +808,7 @@ export class Effects {
         continue;
       }
       const pressure = Math.min(1, (g.life - g.age) / 2.2);
+      const gy = this.gy(g.x, g.y);
       g.emitAcc += dt * 36;
       while (g.emitAcc >= 1) {
         g.emitAcc -= 1;
@@ -767,7 +816,7 @@ export class Effects {
         const spread = 0.6 + Math.random() * 1.4;
         this.spawnParticle({
           x: g.x + (Math.random() - 0.5) * 0.25,
-          y: 0.25,
+          y: gy + 0.25,
           z: g.y + (Math.random() - 0.5) * 0.25,
           vx: Math.cos(a) * spread,
           vy: (8.5 + Math.random() * 4.0) * (0.45 + 0.55 * pressure),
@@ -856,9 +905,11 @@ export class Effects {
       }
       p.vy -= p.gravity * dt;
       p.x += p.vx * dt;
+      p.z += p.vz * dt;
       let ny = p.y + p.vy * dt;
-      if (ny <= 0.05) {
-        ny = 0.05;
+      const floorY = this.gy(p.x, p.z) + 0.05;
+      if (ny <= floorY) {
+        ny = floorY;
         if (p.bounce && p.vy < -0.5) {
           p.vy = -p.vy * 0.35;
           p.vx *= 0.65;
@@ -866,7 +917,6 @@ export class Effects {
         }
       }
       p.y = ny;
-      p.z += p.vz * dt;
       if (p.rotSpeed !== 0) {
         p.rotX += p.rotSpeed * dt;
         p.rotZ += p.rotSpeed * 0.7 * dt;

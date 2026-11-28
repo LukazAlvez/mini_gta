@@ -285,7 +285,7 @@ function buildGroundSlotMapTexture(map: CityMap): THREE.DataTexture {
         const gx = (elevAtTile(tx + 1, ty) - elevAtTile(tx - 1, ty)) / (2 * TILE);
         const gz = (elevAtTile(tx, ty + 1) - elevAtTile(tx, ty - 1)) / (2 * TILE);
         const slopeDot = -gx * 0.65 - gz * 0.65;
-        shade = Math.max(0.76, Math.min(1.22, 1.0 + slopeDot * 0.36));
+        shade = Math.max(0.72, Math.min(1.26, 1.0 + slopeDot * 0.44));
       }
       if (
         t === T.Sand &&
@@ -447,16 +447,19 @@ export function buildCityMeshes(map: CityMap): CityMeshes {
   const worldW = W * TILE;
   const worldH = H * TILE;
 
-  // 1. Chão dividido em chunks espaciais 4×4 com malha subdividida pelo relevo (altos e baixos)
-  const CHUNKS = 4;
-  const chunkTilesW = Math.ceil(W / CHUNKS);
-  const chunkTilesH = Math.ceil(H / CHUNKS);
+  // 1. Chão dividido em chunks espaciais 8×8 com malha 1:1 por tile e normais analíticas sem emendas
+  const GROUND_CHUNKS = 8;
+  const BUILD_SECTORS = 4;
+  const chunkTilesW = Math.ceil(W / GROUND_CHUNKS);
+  const chunkTilesH = Math.ceil(H / GROUND_CHUNKS);
+  const sectorTilesW = Math.ceil(W / BUILD_SECTORS);
+  const sectorTilesH = Math.ceil(H / BUILD_SECTORS);
   const groundSlotMap = buildGroundSlotMapTexture(map);
   const groundMats: THREE.MeshStandardMaterial[] = [];
   const groundMeshes: THREE.Mesh[] = [];
 
-  for (let cy = 0; cy < CHUNKS; cy++) {
-    for (let cx = 0; cx < CHUNKS; cx++) {
+  for (let cy = 0; cy < GROUND_CHUNKS; cy++) {
+    for (let cx = 0; cx < GROUND_CHUNKS; cx++) {
       const tx0 = cx * chunkTilesW;
       const ty0 = cy * chunkTilesH;
       const tw = Math.min(chunkTilesW, W - tx0);
@@ -475,21 +478,25 @@ export function buildCityMeshes(map: CityMap): CityMeshes {
 
       const cw = tw * TILE;
       const ch = th * TILE;
-      const segX = Math.min(128, Math.max(16, Math.ceil(tw / 2)));
-      const segZ = Math.min(128, Math.max(16, Math.ceil(th / 2)));
+      const segX = tw;
+      const segZ = th;
       const groundGeo = new THREE.PlaneGeometry(cw, ch, segX, segZ);
       groundGeo.rotateX(-Math.PI / 2);
 
       const cxWorld = tx0 * TILE + cw / 2;
       const czWorld = ty0 * TILE + ch / 2;
       const posAttr = groundGeo.attributes.position;
+      const normAttr = groundGeo.attributes.normal;
       for (let vi = 0; vi < posAttr.count; vi++) {
         const wx = cxWorld + posAttr.getX(vi);
         const wz = czWorld + posAttr.getZ(vi);
         posAttr.setY(vi, elevationAt(map, wx, wz));
+        const sl = terrainSlopeAt(map, wx, wz);
+        const ny = Math.sqrt(Math.max(0.02, 1 - sl.nx * sl.nx - sl.nz * sl.nz));
+        normAttr.setXYZ(vi, sl.nx, ny, sl.nz);
       }
       posAttr.needsUpdate = true;
-      groundGeo.computeVertexNormals();
+      normAttr.needsUpdate = true;
       groundGeo.computeBoundingBox();
       groundGeo.computeBoundingSphere();
 
@@ -650,23 +657,31 @@ if (occFade > 0.001 && occBayer4x4(gl_FragCoord.xy) < occFade) {
     const bd = b.h * TILE;
     const cx = (b.x + b.w / 2) * TILE;
     const cz = (b.y + b.h / 2) * TILE;
-    const sec = Math.floor(b.y / chunkTilesH) * CHUNKS + Math.floor(b.x / chunkTilesW);
+    const sec = Math.floor(b.y / sectorTilesH) * BUILD_SECTORS + Math.floor(b.x / sectorTilesW);
 
     const baseY = elevationAt(map, cx, cz);
+    const x0 = b.x * TILE;
+    const z0 = b.y * TILE;
+    const x1 = (b.x + b.w) * TILE;
+    const z1 = (b.y + b.h) * TILE;
     buildingBoxes.push({
-      x0: b.x * TILE - 0.45,
+      x0: x0 - 0.45,
       y0: baseY + 0.22,
-      z0: b.y * TILE - 0.45,
-      x1: (b.x + b.w) * TILE + 0.45,
+      z0: z0 - 0.45,
+      x1: x1 + 0.45,
       y1: baseY + b.height + 5.0,
-      z1: (b.y + b.h) * TILE + 0.45,
+      z1: z1 + 0.45,
     });
     const minCornerY = Math.min(
       baseY,
-      elevationAt(map, b.x * TILE, b.y * TILE),
-      elevationAt(map, (b.x + b.w) * TILE, b.y * TILE),
-      elevationAt(map, b.x * TILE, (b.y + b.h) * TILE),
-      elevationAt(map, (b.x + b.w) * TILE, (b.y + b.h) * TILE),
+      elevationAt(map, x0, z0),
+      elevationAt(map, x1, z0),
+      elevationAt(map, x0, z1),
+      elevationAt(map, x1, z1),
+      elevationAt(map, cx, z0),
+      elevationAt(map, cx, z1),
+      elevationAt(map, x0, cz),
+      elevationAt(map, x1, cz),
     );
     const skirtDepth = Math.max(2.5, baseY - minCornerY + 1.0);
 
@@ -842,16 +857,16 @@ if (occFade > 0.001 && occBayer4x4(gl_FragCoord.xy) < occFade) {
       if (tileAtGrid(tx, ty) !== T.Bridge) continue;
       const by = elevationAt(map, (tx + 0.5) * TILE, (ty + 0.5) * TILE);
       if (tileAtGrid(tx, ty - 1) === T.Water) {
-        railGeos.push(makeTiledBoxGeo(TILE, 0.85, 0.24, (tx + 0.5) * TILE, by + 0.28, ty * TILE + 0.12, 3));
+        railGeos.push(makeTiledBoxGeo(TILE, 1.05, 0.24, (tx + 0.5) * TILE, by + 0.18, ty * TILE + 0.12, 3));
       }
       if (tileAtGrid(tx, ty + 1) === T.Water) {
-        railGeos.push(makeTiledBoxGeo(TILE, 0.85, 0.24, (tx + 0.5) * TILE, by + 0.28, (ty + 1) * TILE - 0.12, 3));
+        railGeos.push(makeTiledBoxGeo(TILE, 1.05, 0.24, (tx + 0.5) * TILE, by + 0.18, (ty + 1) * TILE - 0.12, 3));
       }
       if (tileAtGrid(tx - 1, ty) === T.Water) {
-        railGeos.push(makeTiledBoxGeo(0.24, 0.85, TILE, tx * TILE + 0.12, by + 0.28, (ty + 0.5) * TILE, 3));
+        railGeos.push(makeTiledBoxGeo(0.24, 1.05, TILE, tx * TILE + 0.12, by + 0.18, (ty + 0.5) * TILE, 3));
       }
       if (tileAtGrid(tx + 1, ty) === T.Water) {
-        railGeos.push(makeTiledBoxGeo(0.24, 0.85, TILE, (tx + 1) * TILE - 0.12, by + 0.28, (ty + 0.5) * TILE, 3));
+        railGeos.push(makeTiledBoxGeo(0.24, 1.05, TILE, (tx + 1) * TILE - 0.12, by + 0.18, (ty + 0.5) * TILE, 3));
       }
     }
   }

@@ -2847,11 +2847,376 @@ function buildMasterRegionalMap(): CityMap {
   tryAddBoat(904, 628, -Math.PI / 2);// Canal da Ilha Comprida
 
   // ============================================================================
-  // 14. MAPA PLANO (elevation = 0)
-  //     Elimina qualquer desnível, z-fighting, buracos pretos ou degraus de calçada.
-  //     Todo o terreno, asfalto e calçadas ficam em y = 0 perfeitamente alinhados.
+  // 14. RELEVO 3D DO MAPA ("Estado do Capim Dourado")
+  //     Transformada de distância costeira/serrana, morros e chapadas suaves,
+  //     nivelamento de praças/aeroporto/postos e vias suavizadas sem degraus.
   // ============================================================================
-  elevation.fill(0);
+  const computeChamfer = (init: Float32Array): Float32Array => {
+    const SQ2 = 1.4142;
+    for (let y = 0; y < H; y++) {
+      const row = y * W;
+      const rowU = row - W;
+      for (let x = 0; x < W; x++) {
+        const i = row + x;
+        let d = init[i];
+        if (d === 0) continue;
+        if (x > 0 && init[i - 1] + 1 < d) d = init[i - 1] + 1;
+        if (y > 0) {
+          if (init[rowU + x] + 1 < d) d = init[rowU + x] + 1;
+          if (x > 0 && init[rowU + x - 1] + SQ2 < d) d = init[rowU + x - 1] + SQ2;
+          if (x + 1 < W && init[rowU + x + 1] + SQ2 < d) d = init[rowU + x + 1] + SQ2;
+        }
+        init[i] = d;
+      }
+    }
+    for (let y = H - 1; y >= 0; y--) {
+      const row = y * W;
+      const rowD = row + W;
+      for (let x = W - 1; x >= 0; x--) {
+        const i = row + x;
+        let d = init[i];
+        if (d === 0) continue;
+        if (x + 1 < W && init[i + 1] + 1 < d) d = init[i + 1] + 1;
+        if (y + 1 < H) {
+          if (init[rowD + x] + 1 < d) d = init[rowD + x] + 1;
+          if (x + 1 < W && init[rowD + x + 1] + SQ2 < d) d = init[rowD + x + 1] + SQ2;
+          if (x > 0 && init[rowD + x - 1] + SQ2 < d) d = init[rowD + x - 1] + SQ2;
+        }
+        init[i] = d;
+      }
+    }
+    return init;
+  };
+
+  const smoothstep = (e0: number, e1: number, x: number): number => {
+    const t = clampVal((x - e0) / (e1 - e0), 0, 1);
+    return t * t * (3 - 2 * t);
+  };
+
+  // Estágio A: Transformadas de distância (Chamfer 2 passes)
+  const distToWater = new Float32Array(W * H);
+  const waterDepth = new Float32Array(W * H);
+  const serraDist = new Float32Array(W * H);
+  const bridgeDist = new Float32Array(W * H);
+  for (let i = 0; i < W * H; i++) {
+    const t = tiles[i] as T;
+    distToWater[i] = t === T.Water ? 0 : 64;
+    waterDepth[i] = t === T.Water ? 16 : 0;
+    serraDist[i] = t === T.Serra ? 32 : 0;
+    bridgeDist[i] = t === T.Bridge ? 0 : 16;
+  }
+  computeChamfer(distToWater);
+  computeChamfer(waterDepth);
+  computeChamfer(serraDist);
+  computeChamfer(bridgeDist);
+
+  // Estágio B: Ondulação base + morros regionais + picos de serra
+  for (let y = 0; y < H; y++) {
+    const row = y * W;
+    for (let x = 0; x < W; x++) {
+      const i = row + x;
+      const t = tiles[i] as T;
+      if (t === T.Water) continue;
+      const coast = smoothstep(0, 28, distToWater[i]);
+      const macro = (fbm2D(FIXED_MAP_SEED + 401, x, y, 88) * 0.5 + 0.5) * 3.8;
+      const detail = (fbm2D(FIXED_MAP_SEED + 509, x, y, 34) * 0.5 + 0.5) * 1.3;
+      let h = 0.28 + coast * (1.2 + macro + detail);
+      if (t === T.Sand) {
+        h = 0.22 + (h - 0.22) * smoothstep(1, 10, distToWater[i]) * 0.45;
+      }
+      elevation[i] = h;
+    }
+  }
+
+  const addDome = (cx: number, cy: number, rx: number, ry: number, peakH: number, power = 1.5) => {
+    const y0 = Math.max(0, Math.floor(cy - ry));
+    const y1 = Math.min(H - 1, Math.ceil(cy + ry));
+    const x0 = Math.max(0, Math.floor(cx - rx));
+    const x1 = Math.min(W - 1, Math.ceil(cx + rx));
+    for (let y = y0; y <= y1; y++) {
+      const row = y * W;
+      for (let x = x0; x <= x1; x++) {
+        const idx = row + x;
+        const t = tiles[idx] as T;
+        if (t === T.Water || t === T.Bridge) continue;
+        const u = Math.hypot((x - cx) / rx, (y - cy) / ry);
+        if (u >= 1) continue;
+        const w = Math.pow(0.5 + 0.5 * Math.cos(u * Math.PI), power);
+        const coastScale = smoothstep(0, 26, distToWater[idx]);
+        elevation[idx] += peakH * w * coastScale;
+      }
+    }
+  };
+
+  // Colinas urbanas suaves em Palmas
+  addDome(148, 415, 76, 72, 4.2, 1.5);
+  addDome(212, 540, 58, 86, 3.6, 1.5);
+  addDome(96, 675, 44, 50, 3.8, 1.5);
+
+  // Morro da Baía & Colinas Sudeste
+  addDome(304, 748, 66, 124, 13.5, 1.4);
+  addDome(282, 642, 46, 52, 8.8, 1.5);
+  addDome(312, 835, 42, 54, 8.2, 1.5);
+
+  // Porto Nacional & Cabo Noroeste
+  addDome(176, 155, 50, 66, 5.8, 1.5);
+  addDome(86, 132, 46, 60, 5.2, 1.5);
+
+  // Planalto Centro-Norte & Fiordes
+  addDome(420, 235, 140, 140, 10.5, 1.4);
+  addDome(335, 225, 74, 96, 6.8, 1.5);
+  addDome(505, 244, 56, 78, 9.5, 1.4);
+
+  // Costa Dourada & Morro Norte
+  addDome(456, 610, 66, 60, 9.5, 1.4);
+  addDome(468, 530, 58, 50, 6.5, 1.5);
+
+  // Continente Leste Rural, Mirante & Serras
+  addDome(745, 220, 150, 114, 8.5, 1.4);
+  addDome(638, 535, 76, 94, 11.5, 1.4);
+  addDome(818, 515, 88, 108, 15.5, 1.35);
+  addDome(838, 556, 64, 64, 8.5, 1.4);
+  addDome(774, 770, 76, 78, 11.0, 1.4);
+  addDome(916, 308, 38, 42, 7.5, 1.5);
+  addDome(852, 678, 34, 40, 7.0, 1.5);
+  addDome(924, 658, 20, 76, 3.2, 1.5);
+  addDome(848, 862, 22, 16, 2.8, 1.5);
+
+  // Picos rochosos de T.Serra
+  for (let y = 0; y < H; y++) {
+    const row = y * W;
+    for (let x = 0; x < W; x++) {
+      const i = row + x;
+      if (serraDist[i] > 0) {
+        const ridgeNoise = 0.8 + 0.4 * (fbm2D(FIXED_MAP_SEED + 733, x, y, 16) * 0.5 + 0.5);
+        const peak = Math.min(16, Math.pow(serraDist[i], 0.85) * 1.28) * ridgeNoise;
+        elevation[i] += peak;
+      }
+    }
+  }
+
+  // Estágio C: Nivelamento suave com transição em pluma para locais funcionais
+  const flattenRect = (x0: number, y0: number, x1: number, y1: number, feather: number, fixedTargetH?: number) => {
+    const ix0 = Math.max(0, Math.floor(x0));
+    const iy0 = Math.max(0, Math.floor(y0));
+    const ix1 = Math.min(W - 1, Math.ceil(x1));
+    const iy1 = Math.min(H - 1, Math.ceil(y1));
+    let targetH = fixedTargetH;
+    if (targetH === undefined) {
+      let sum = 0;
+      let count = 0;
+      for (let y = iy0; y <= iy1; y++) {
+        const row = y * W;
+        for (let x = ix0; x <= ix1; x++) {
+          if (tiles[row + x] !== T.Water) {
+            sum += elevation[row + x];
+            count++;
+          }
+        }
+      }
+      targetH = count > 0 ? sum / count : 1.0;
+    }
+    const ay0 = Math.max(0, Math.floor(iy0 - feather));
+    const ay1 = Math.min(H - 1, Math.ceil(iy1 + feather));
+    const ax0 = Math.max(0, Math.floor(ix0 - feather));
+    const ax1 = Math.min(W - 1, Math.ceil(ix1 + feather));
+    for (let y = ay0; y <= ay1; y++) {
+      const row = y * W;
+      const dy = y < iy0 ? iy0 - y : y > iy1 ? y - iy1 : 0;
+      for (let x = ax0; x <= ax1; x++) {
+        const idx = row + x;
+        const t = tiles[idx] as T;
+        if (t === T.Water || t === T.Bridge) continue;
+        const dx = x < ix0 ? ix0 - x : x > ix1 ? x - ix1 : 0;
+        const d = Math.hypot(dx, dy);
+        if (d >= feather) continue;
+        const factor = 1 - smoothstep(0, feather, d);
+        elevation[idx] = elevation[idx] * (1 - factor) + targetH * factor;
+      }
+    }
+  };
+
+  const flattenCircle = (cx: number, cy: number, rInner: number, feather: number, fixedTargetH?: number) => {
+    const rTotal = rInner + feather;
+    const ay0 = Math.max(0, Math.floor(cy - rTotal));
+    const ay1 = Math.min(H - 1, Math.ceil(cy + rTotal));
+    const ax0 = Math.max(0, Math.floor(cx - rTotal));
+    const ax1 = Math.min(W - 1, Math.ceil(cx + rTotal));
+    let targetH = fixedTargetH;
+    if (targetH === undefined) {
+      let sum = 0;
+      let count = 0;
+      const rIn0y = Math.max(0, Math.floor(cy - rInner));
+      const rIn1y = Math.min(H - 1, Math.ceil(cy + rInner));
+      const rIn0x = Math.max(0, Math.floor(cx - rInner));
+      const rIn1x = Math.min(W - 1, Math.ceil(cx + rInner));
+      for (let y = rIn0y; y <= rIn1y; y++) {
+        const row = y * W;
+        for (let x = rIn0x; x <= rIn1x; x++) {
+          if (Math.hypot(x - cx, y - cy) <= rInner && tiles[row + x] !== T.Water) {
+            sum += elevation[row + x];
+            count++;
+          }
+        }
+      }
+      targetH = count > 0 ? sum / count : 1.0;
+    }
+    for (let y = ay0; y <= ay1; y++) {
+      const row = y * W;
+      for (let x = ax0; x <= ax1; x++) {
+        const idx = row + x;
+        const t = tiles[idx] as T;
+        if (t === T.Water || t === T.Bridge) continue;
+        const dist = Math.hypot(x - cx, y - cy);
+        if (dist >= rTotal) continue;
+        const dOut = Math.max(0, dist - rInner);
+        const factor = 1 - smoothstep(0, feather, dOut);
+        elevation[idx] = elevation[idx] * (1 - factor) + targetH * factor;
+      }
+    }
+  };
+
+  flattenRect(524, 640, 616, 788, 12, 3.2); // Aeroporto Regional
+  flattenRect(132, 492, 166, 526, 9, 2.8);  // Praça dos Girassóis
+  flattenRect(224, 516, 274, 572, 8);       // Península do Estádio
+  flattenRect(162, 418, 180, 438, 6);       // Oficina do Seu Raimundo
+  flattenRect(830, 552, 852, 576, 8);       // Mirante da Serra Leste
+  flattenRect(46, 46, 72, 74, 6);           // Platô de teste no Cabo Noroeste
+  for (const gs of gasStations) flattenCircle(gs.x / TILE, gs.y / TILE, 6, 8);
+  for (const ff of farmFields) flattenCircle(ff.x / TILE, ff.y / TILE, 10, 6);
+  for (const h of houses) flattenCircle(h.doorX / TILE, h.doorY / TILE, 5, 4);
+
+  // Estágio D: Fixação de água/pontes, rampas de ponte, suavização viária iterativa e limites
+  const BRIDGE_Y = 0.38;
+  for (let i = 0; i < W * H; i++) {
+    const t = tiles[i] as T;
+    if (t === T.Water) {
+      elevation[i] = -Math.min(0.65, 0.06 + waterDepth[i] * 0.08);
+    } else if (t === T.Bridge) {
+      elevation[i] = BRIDGE_Y;
+    } else if (bridgeDist[i] > 0 && bridgeDist[i] < 12) {
+      const w = 1 - smoothstep(0, 12, bridgeDist[i]);
+      elevation[i] = elevation[i] * (1 - w) + BRIDGE_Y * w;
+    }
+  }
+
+  const isRoadOrUrbanTile = (t: T) =>
+    t === T.Road || t === T.Sidewalk || t === T.Dirt || t === T.Plaza || t === T.Median;
+  const isUrbanSlopeTile = (t: T) =>
+    isRoadOrUrbanTile(t) || t === T.Bridge || t === T.Building;
+
+  const tmpElev = new Float32Array(W * H);
+  const runRelaxPass = (urbanOnlyBlend?: number) => {
+    tmpElev.set(elevation);
+    for (let y = 1; y < H - 1; y++) {
+      const row = y * W;
+      for (let x = 1; x < W - 1; x++) {
+        const i = row + x;
+        const t = tiles[i] as T;
+        if (t === T.Water) {
+          tmpElev[i] = -Math.min(0.65, 0.06 + waterDepth[i] * 0.08);
+          continue;
+        }
+        if (t === T.Bridge) {
+          tmpElev[i] = BRIDGE_Y;
+          continue;
+        }
+        const isRoadOrUrban = isRoadOrUrbanTile(t);
+        if (urbanOnlyBlend !== undefined && !isRoadOrUrban) continue;
+
+        let blend = urbanOnlyBlend ?? 0.45;
+        if (urbanOnlyBlend === undefined) {
+          if (t === T.Serra) blend = 0.25;
+          else if (isRoadOrUrban) blend = 0.85;
+          else if (t === T.Building) blend = 0.65;
+        }
+
+        let sum = 0;
+        let cnt = 0;
+        const nIdx0 = i - 1;
+        const nIdx1 = i + 1;
+        const nIdx2 = i - W;
+        const nIdx3 = i + W;
+        if (tiles[nIdx0] !== T.Water) { sum += elevation[nIdx0]; cnt++; }
+        if (tiles[nIdx1] !== T.Water) { sum += elevation[nIdx1]; cnt++; }
+        if (tiles[nIdx2] !== T.Water) { sum += elevation[nIdx2]; cnt++; }
+        if (tiles[nIdx3] !== T.Water) { sum += elevation[nIdx3]; cnt++; }
+        if (cnt > 0) {
+          tmpElev[i] = elevation[i] * (1 - blend) + (sum / cnt) * blend;
+        }
+      }
+    }
+    elevation.set(tmpElev);
+  };
+
+  for (let pass = 0; pass < 6; pass++) {
+    runRelaxPass();
+  }
+
+  // Suavização por teto de inclinação (garante que vias e encostas nunca tenham degraus íngremes)
+  const relaxPair = (a: number, b: number) => {
+    const ta = tiles[a] as T;
+    const tb = tiles[b] as T;
+    if (ta === T.Water || tb === T.Water || ta === T.Serra || tb === T.Serra) return;
+    const limit = isUrbanSlopeTile(ta) || isUrbanSlopeTile(tb) ? 0.46 : 0.78;
+    const diff = elevation[a] - elevation[b];
+    if (Math.abs(diff) <= limit) return;
+    const excess = (Math.abs(diff) - limit) * (diff > 0 ? 1 : -1);
+    if (ta === T.Bridge) {
+      elevation[b] += excess * 0.9;
+    } else if (tb === T.Bridge) {
+      elevation[a] -= excess * 0.9;
+    } else {
+      elevation[a] -= excess * 0.5;
+      elevation[b] += excess * 0.5;
+    }
+  };
+
+  for (let pass = 0; pass < 8; pass++) {
+    if (pass % 2 === 0) {
+      for (let y = 1; y < H - 1; y++) {
+        const row = y * W;
+        for (let x = 1; x < W - 1; x++) {
+          const i = row + x;
+          relaxPair(i, i + 1);
+          relaxPair(i, i + W);
+        }
+      }
+    } else {
+      for (let y = H - 2; y >= 1; y--) {
+        const row = y * W;
+        for (let x = W - 2; x >= 1; x--) {
+          const i = row + x;
+          relaxPair(i, i - 1);
+          relaxPair(i, i - W);
+        }
+      }
+    }
+  }
+
+  for (let pass = 0; pass < 2; pass++) {
+    runRelaxPass();
+  }
+
+  // Reaplicação final para garantir Aeroporto, Praça dos Girassóis e Mirante nivelados
+  flattenRect(528, 646, 610, 782, 6, 3.2);
+  flattenRect(136, 496, 162, 522, 5, 2.8);
+  flattenRect(832, 554, 850, 574, 5);
+  runRelaxPass(0.55);
+  flattenRect(528, 646, 610, 782, 3, 3.2);
+  flattenRect(136, 496, 162, 522, 3, 2.8);
+
+  // Clamps de segurança finais
+  for (let i = 0; i < W * H; i++) {
+    const t = tiles[i] as T;
+    if (t === T.Water) {
+      elevation[i] = Math.min(-0.06, elevation[i]);
+    } else if (t === T.Bridge) {
+      elevation[i] = BRIDGE_Y;
+    } else {
+      elevation[i] = Math.max(0.20, elevation[i]);
+    }
+  }
 
   // ============================================================================
   // 15. Obstáculos Sólidos + Grade Espacial O(1)

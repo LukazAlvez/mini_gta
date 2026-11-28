@@ -3,7 +3,7 @@ import type { GameWorld } from "../ecs/world";
 import type { Entity } from "../ecs/components";
 import { computeTuningStats } from "../content/tuning";
 import { resolveCircleVsMap, resolveCircleVsSandboxProps, resolveCircleVsWaterMap, vehicleCircles } from "../physics/collision";
-import { T, tileAt } from "../world/cityGen";
+import { T, elevationAt, tileAt } from "../world/cityGen";
 import { clamp, wrapAngle } from "../math";
 import { exitVehicle } from "./character";
 
@@ -164,6 +164,16 @@ export const vehicleSystem: System = {
         const hb = 9 * dt;
         vF = Math.abs(vF) <= hb ? 0 : vF - Math.sign(vF) * hb;
         if (Math.abs(vF) > 0.4) braking = true;
+      }
+      if (!isBoat && (v.airY ?? 0) <= 0.15 && !v.wrecked) {
+        const hAhead = elevationAt(w.map, e.t.x + nfx * 1.6, e.t.y + nfy * 1.6);
+        const hBehind = elevationAt(w.map, e.t.x - nfx * 1.6, e.t.y - nfy * 1.6);
+        const grade = clamp((hAhead - hBehind) / 3.2, -0.42, 0.42);
+        if (Math.abs(grade) > 0.015) {
+          const slopeForce = grade > 0 ? grade * 4.4 : grade * 3.8;
+          const offroadDamp = tStats.offroadBonus || def.model === "trator" ? 0.65 : 1;
+          vF -= slopeForce * offroadDamp * dt;
+        }
       }
       vF = clamp(vF, -maxRev, maxFwd);
 

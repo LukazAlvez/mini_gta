@@ -938,7 +938,7 @@ function addOrthogonalCornerFillets(
         const vz = (ty + c.vxOff[1]) * TILE;
         const cx = (tx + c.cOff[0]) * TILE;
         const cz = (ty + c.cOff[1]) * TILE;
-        const vy = elevationAt(map, vx, vz) + 0.018;
+        const vy = elevationAt(map, vx, vz) + 0.032;
         const vPt: [number, number, number] = [vx, vy, vz];
 
         for (let s = 0; s < segs; s++) {
@@ -948,8 +948,8 @@ function addOrthogonalCornerFillets(
           const az0 = cz + Math.sin(a0) * R;
           const ax1 = cx + Math.cos(a1) * R;
           const az1 = cz + Math.sin(a1) * R;
-          const ay0 = elevationAt(map, ax0, az0) + 0.018;
-          const ay1 = elevationAt(map, ax1, az1) + 0.018;
+          const ay0 = elevationAt(map, ax0, az0) + 0.032;
+          const ay1 = elevationAt(map, ax1, az1) + 0.032;
           pushTri(asphalt, vPt, [ax1, ay1, az1], [ax0, ay0, az0], [0.25, 0.5], [0.25, 0.7], [0.35, 0.7], "ground");
 
           if (isUrbanCorner) {
@@ -960,10 +960,10 @@ function addOrthogonalCornerFillets(
             const bz1 = cz + Math.sin(a1) * (R - curbW);
             pushQuad(
               curb,
-              [bx0, ay0 + 0.01, bz0],
-              [ax0, ay0 + 0.01, az0],
-              [bx1, ay1 + 0.01, bz1],
-              [ax1, ay1 + 0.01, az1],
+              [bx0, ay0 + 0.014, bz0],
+              [ax0, ay0 + 0.014, az0],
+              [bx1, ay1 + 0.014, bz1],
+              [ax1, ay1 + 0.014, az1],
               [0.1, 0],
               [0.9, 0],
               [0.1, 1],

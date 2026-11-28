@@ -14,6 +14,7 @@ import {
   getInteriorLayout,
   lerp,
   SANDBOX_CATALOG_MAP,
+  terrainSlopeAt,
   wrapAngle,
   type ActiveJobState,
   type CharacterAppearance,
@@ -329,6 +330,8 @@ export class WorldRenderer {
       skidCd: number;
       wakeCd: number;
       lean: number;
+      pitch: number;
+      roll: number;
     }
   >();
   private beacons: { group: THREE.Group; mats: THREE.Material[] }[] = [];
@@ -385,6 +388,9 @@ export class WorldRenderer {
   private currentCamHeading = -Math.PI / 2;
   private _camDirScratch = new THREE.Vector3();
   private _tpsCharPos = new THREE.Vector3();
+  private _upVec = new THREE.Vector3(0, 1, 0);
+  private _slopeNormal = new THREE.Vector3();
+  private _slopeQuat = new THREE.Quaternion();
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -458,6 +464,10 @@ export class WorldRenderer {
     this.scene.add(this.heliSpotLight, this.heliSpotTarget);
 
     this.scene.add(this.effects.group);
+    this.effects.setGroundHeightFn(
+      (x, z) => (this.activeInteriorId ? 0 : this.groundY(x, z)),
+      (x, z) => (this.activeInteriorId ? { nx: 0, nz: 0 } : terrainSlopeAt(this.map, x, z)),
+    );
     this.scene.add(this.weatherFx.group);
 
     this.carBeamGeo = new THREE.PlaneGeometry(11.5, 4.4);
@@ -644,7 +654,7 @@ export class WorldRenderer {
       shadowGeo,
       new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.32, depthWrite: false }),
     );
-    shadow.position.y = 0.04;
+    shadow.position.y = 0.06;
     group.add(shadow);
 
     let ring: THREE.Mesh | null = null;
@@ -721,7 +731,7 @@ export class WorldRenderer {
     }
     const def = this.content.vehicle(v.defId);
     const vis = buildVehicleMesh(def, v.color, v.variant);
-    vis.group.rotation.order = "YXZ";
+    vis.group.rotation.order = "YZX";
     const glbHit = this.vehicleGlbs.getFor(def);
     if (glbHit) {
       applyGlbToVehicle(vis, this.vehicleGlbs, glbHit.template, glbHit.cfg);
@@ -815,6 +825,8 @@ export class WorldRenderer {
       skidCd: 0,
       wakeCd: 0,
       lean: 0,
+      pitch: 0,
+      roll: 0,
     };
     this.vehicles.set(e.id, rec);
     return rec;
@@ -1242,6 +1254,8 @@ export class WorldRenderer {
         rec.vis.group.position.set(0, 0.04, 0);
         rec.vis.group.rotation.set(0, 0, 0);
         rec.vis.modelRoot.rotation.set(0, 0, 0);
+        rec.pitch = 0;
+        rec.roll = 0;
         setVehicleWrecked(rec.vis, e.vehicle.wrecked);
         applyVisualTuningToVehicle(rec.vis, e.vehicle);
         updateVehicleTuningAnim(rec.vis, dt);
@@ -1274,6 +1288,8 @@ export class WorldRenderer {
       let vehY = 0.03 + boatBob;
       const sinkT = !isBoat ? (e.vehicle.sinking ?? 0) : 0;
       if (isBoat) {
+        rec.pitch = 0;
+        rec.roll = 0;
         rec.vis.group.position.set(e.t.x, vehY, e.t.y);
         rec.vis.group.rotation.set(0, -e.t.rot, 0);
       } else {
@@ -1289,10 +1305,13 @@ export class WorldRenderer {
         const sinkDepth = sinkT > 0 ? Math.min(2.5, sinkT * 0.85) : 0;
         const sinkPitch = sinkT > 0 ? -Math.min(0.38, sinkT * 0.22) : 0;
         vehY = Math.max(hC, (hF + hB + hR + hL) * 0.25) + (e.vehicle.airY ?? 0) - sinkDepth;
-        const pitchZ = clamp(Math.atan2(hF - hB, 2 * halfL) + (e.vehicle.airPitch ?? 0) + sinkPitch, -0.65, 0.55);
-        const rollX = clamp(-Math.atan2(hR - hL, 2 * halfW), -0.35, 0.35);
+        const targetPitchZ = clamp(Math.atan2(hF - hB, 2 * halfL) + (e.vehicle.airPitch ?? 0) + sinkPitch, -0.65, 0.55);
+        const targetRollX = clamp(-Math.atan2(hR - hL, 2 * halfW), -0.35, 0.35);
+        const kSlope = 1 - Math.exp(-16 * dt);
+        rec.pitch += (targetPitchZ - rec.pitch) * kSlope;
+        rec.roll += (targetRollX - rec.roll) * kSlope;
         rec.vis.group.position.set(e.t.x, vehY, e.t.y);
-        rec.vis.group.rotation.set(rollX, -e.t.rot, pitchZ);
+        rec.vis.group.rotation.set(rec.roll, -e.t.rot, rec.pitch);
         if (sinkT > 0 && sinkT < 2.6 && Math.random() < 0.3) {
           this.effects.addWaterWake(e.t.x, e.t.y, e.t.rot, 4);
         }
@@ -1595,6 +1614,17 @@ export class WorldRenderer {
       vis.lastDead = dead;
       const inVehicle = !!v?.vehicle;
       vis.shadow.visible = !dead && !inVehicle && !isSwimming;
+      if (!inInterior && !inVehicle && !isSwimming && !dead) {
+        const sl = terrainSlopeAt(this.map, e.t.x, e.t.y);
+        const ny = Math.sqrt(Math.max(0.02, 1 - sl.nx * sl.nx - sl.nz * sl.nz));
+        this._slopeNormal.set(sl.nx, ny, sl.nz).normalize();
+        this._slopeQuat.setFromUnitVectors(this._upVec, this._slopeNormal);
+        vis.shadow.quaternion.copy(this._slopeQuat);
+        if (vis.ring) vis.ring.quaternion.copy(this._slopeQuat);
+      } else if (inInterior) {
+        vis.shadow.quaternion.identity();
+        if (vis.ring) vis.ring.quaternion.identity();
+      }
       if (vis.ring) vis.ring.visible = !dead && !inVehicle;
 
       const activeSlot = c.current >= 0 ? c.weapons[c.current] : undefined;
@@ -1727,9 +1757,12 @@ export class WorldRenderer {
         gy = mPos.y;
         oz = mPos.z;
       }
+      const ex = ox + Math.cos(ang) * dist;
+      const ez = oz + Math.sin(ang) * dist;
+      const ey = this.activeInteriorId ? gy : this.groundY(ex, ez) + 0.96;
       const posAttr = this.aimLaser.geometry.attributes.position as THREE.BufferAttribute;
       posAttr.setXYZ(0, ox, gy, oz);
-      posAttr.setXYZ(1, ox + Math.cos(ang) * dist, gy, oz + Math.sin(ang) * dist);
+      posAttr.setXYZ(1, ex, ey, ez);
       posAttr.needsUpdate = true;
       this.aimLaser.visible = true;
     } else {
@@ -1897,7 +1930,10 @@ export class WorldRenderer {
         tpsPosX = lerp(ax, wantX, tSafe);
         tpsPosY = lerp(ay, wantY, tSafe);
         tpsPosZ = lerp(az, wantZ, tSafe);
-        tpsPosY = Math.max(this.groundY(tpsPosX, tpsPosZ) + 0.45, tpsPosY);
+        const hCam = this.groundY(tpsPosX, tpsPosZ);
+        const hMid1 = this.groundY(lerp(ax, tpsPosX, 0.5), lerp(az, tpsPosZ, 0.5));
+        const hMid2 = this.groundY(lerp(ax, tpsPosX, 0.75), lerp(az, tpsPosZ, 0.75));
+        tpsPosY = Math.max(tpsPosY, hCam + 0.45, hMid1 + 0.45, hMid2 + 0.45);
       } else if (inInterior && localInteriorId) {
         const layout = getInteriorLayout(localInteriorId);
         tpsPosX = clamp(tpsPosX, -layout.halfW + 0.45, layout.halfW - 0.45);
