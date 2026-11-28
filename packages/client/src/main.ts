@@ -58,6 +58,7 @@ const nameInput = document.getElementById("name") as HTMLInputElement;
 const seedInput = document.getElementById("seed-input") as HTMLInputElement | null;
 const seedRandomBtn = document.getElementById("seed-random") as HTMLButtonElement | null;
 const menuCamBtn = document.getElementById("menu-cam-btn") as HTMLButtonElement | null;
+const menuFullscreenBtn = document.getElementById("menu-fullscreen-btn") as HTMLButtonElement | null;
 const playBtn = document.getElementById("play") as HTMLButtonElement;
 const menuError = document.getElementById("menu-error")!;
 const menuCustomizerRoot = document.getElementById("menu-customizer")!;
@@ -136,6 +137,31 @@ menuCamBtn?.addEventListener("click", () => {
   gs.cameraMode = gs.cameraMode === "tps" ? "topdown" : "tps";
   writeSavedGameSettings(gs);
   syncMenuCamBtn();
+});
+
+export function toggleAppFullscreen() {
+  if (!document.fullscreenElement) {
+    document.documentElement.requestFullscreen().catch(() => {});
+  } else {
+    document.exitFullscreen().catch(() => {});
+  }
+}
+
+function syncFullscreenUi() {
+  if (!menuFullscreenBtn) return;
+  const isFull = !!document.fullscreenElement;
+  menuFullscreenBtn.textContent = isFull ? "⛶ Modo Janela [F11]" : "⛶ Tela Cheia [F11]";
+  menuFullscreenBtn.classList.toggle("tps", isFull);
+}
+syncFullscreenUi();
+document.addEventListener("fullscreenchange", syncFullscreenUi);
+menuFullscreenBtn?.addEventListener("click", toggleAppFullscreen);
+
+window.addEventListener("keydown", (e) => {
+  if (e.key === "F11" || (e.altKey && e.key === "Enter")) {
+    e.preventDefault();
+    toggleAppFullscreen();
+  }
 });
 
 let currentSteamStatus: SteamStatusResponse | null = null;

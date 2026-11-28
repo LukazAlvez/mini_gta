@@ -1011,6 +1011,25 @@ export class PhoneUI {
     camModeBtn.type = "button";
     camModeBtn.className = "phone-mute-btn";
 
+    const fullscreenBtn = document.createElement("button");
+    fullscreenBtn.type = "button";
+    fullscreenBtn.className = "phone-mute-btn";
+    const syncFsBtn = () => {
+      fullscreenBtn.textContent = document.fullscreenElement
+        ? "⛶ Modo Janela [F11]"
+        : "⛶ Tela Cheia [F11]";
+    };
+    syncFsBtn();
+    document.addEventListener("fullscreenchange", syncFsBtn);
+    fullscreenBtn.addEventListener("click", () => {
+      this.cb.onBeep();
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      } else {
+        document.exitFullscreen().catch(() => {});
+      }
+    });
+
     const sensBox = document.createElement("div");
     sensBox.className = "phone-volume-box";
     const sensHead = document.createElement("div");
@@ -1183,6 +1202,7 @@ export class PhoneUI {
     this.updateTextureFolderInfo();
     gameCard.append(
       gameLbl,
+      fullscreenBtn,
       camModeBtn,
       sensBox,
       qualBtn,

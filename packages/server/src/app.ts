@@ -7,6 +7,7 @@ import { WebSocketServer } from "ws";
 import { DEFAULT_PORT, MAX_PLAYERS, randomCitySeed } from "@cc/shared";
 import { GameRoom } from "./room";
 import { SteamBridge } from "./steam/bridge";
+import { openGameWindow } from "./window";
 
 const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -973,11 +974,9 @@ export async function startServer(opts: StartServerOptions) {
   console.log("  Mantenha esta janela aberta enquanto jogar (Ctrl+C para encerrar).\n");
 
   const noOpen = process.env.NO_OPEN === "1" || process.argv.includes("--no-open");
-  if (opts.openBrowser && !noOpen && process.platform === "win32") {
-    spawn("cmd", ["/c", "start", "", `http://localhost:${port}`], {
-      detached: true,
-      stdio: "ignore",
-    }).unref();
+  const forceBrowser = process.argv.includes("--browser") || process.env.OPEN_BROWSER === "1";
+  if (opts.openBrowser && !noOpen) {
+    openGameWindow(`http://localhost:${port}`, forceBrowser);
   }
 
   return { server, room, port };

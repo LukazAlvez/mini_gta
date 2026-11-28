@@ -18,5 +18,5 @@ await startServer({
   friendlyFire: FRIENDLY_FIRE,
   clientDist: CLIENT_DIST,
   diskOverrideDir: REPO_ROOT,
-  openBrowser: false,
+  openBrowser: process.argv.includes("--open") || process.env.OPEN === "1",
 });
