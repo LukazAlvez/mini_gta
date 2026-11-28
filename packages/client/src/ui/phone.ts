@@ -25,6 +25,8 @@ export interface GameSettings {
   bloom: boolean;
   camScale: number;
   visualFilter?: "default" | "gta4";
+  cameraMode?: "topdown" | "tps";
+  tpsSensitivity?: number;
 }
 
 export interface PhoneCallbacks {
@@ -245,6 +247,7 @@ export class PhoneUI {
   private musicFolderInfoEl: HTMLDivElement | null = null;
   private nextTrackBtn: HTMLButtonElement | null = null;
   private textureFolderInfoEl: HTMLDivElement | null = null;
+  private syncGameControlsUi: ((next: GameSettings) => void) | null = null;
 
   // In-phone toast
   private toastEl: HTMLDivElement;
@@ -999,7 +1002,63 @@ export class PhoneUI {
       bloom: true,
       camScale: 1,
       visualFilter: "default",
+      cameraMode: "topdown",
+      tpsSensitivity: 1,
       ...(this.cb.getGameSettings?.() ?? {}),
+    };
+
+    const camModeBtn = document.createElement("button");
+    camModeBtn.type = "button";
+    camModeBtn.className = "phone-mute-btn";
+
+    const sensBox = document.createElement("div");
+    sensBox.className = "phone-volume-box";
+    const sensHead = document.createElement("div");
+    sensHead.className = "phone-volume-header";
+    const sensTitle = document.createElement("span");
+    sensTitle.textContent = "🖱️ Sensibilidade Mouse (3ª Pessoa)";
+    const sensPct = document.createElement("span");
+    sensHead.append(sensTitle, sensPct);
+    const sensSlider = document.createElement("input");
+    sensSlider.type = "range";
+    sensSlider.min = "40";
+    sensSlider.max = "200";
+    sensSlider.className = "phone-volume-slider";
+    sensBox.append(sensHead, sensSlider);
+
+    const syncCamModeUi = () => {
+      const isTps = gs.cameraMode === "tps";
+      camModeBtn.textContent = isTps
+        ? "🎥 Câmera: Terceira Pessoa (3D)"
+        : "🎥 Câmera: Clássica (Aérea HD-2D)";
+      sensBox.classList.toggle("hidden", !isTps);
+      const sPct = Math.round((gs.tpsSensitivity ?? 1) * 100);
+      sensPct.textContent = `${sPct}%`;
+      sensSlider.value = String(sPct);
+    };
+    syncCamModeUi();
+
+    camModeBtn.addEventListener("click", () => {
+      gs.cameraMode = gs.cameraMode === "tps" ? "topdown" : "tps";
+      syncCamModeUi();
+      this.cb.onBeep();
+      this.cb.onChangeGameSettings?.({ ...gs });
+      this.showToast(
+        gs.cameraMode === "tps"
+          ? "🎥 Câmera 3ª Pessoa ativada! (Atalho: V)"
+          : "🎥 Câmera Clássica HD-2D ativada! (Atalho: V)",
+      );
+    });
+    sensSlider.addEventListener("input", () => {
+      const val = parseInt(sensSlider.value, 10);
+      gs.tpsSensitivity = val / 100;
+      sensPct.textContent = `${val}%`;
+      this.cb.onChangeGameSettings?.({ ...gs });
+    });
+
+    this.syncGameControlsUi = (next) => {
+      Object.assign(gs, next);
+      syncCamModeUi();
     };
 
     const qualBtn = document.createElement("button");
@@ -1122,7 +1181,19 @@ export class PhoneUI {
     });
 
     this.updateTextureFolderInfo();
-    gameCard.append(gameLbl, qualBtn, shadowBtn, bloomBtn, filterBtn, camBox, this.textureFolderInfoEl, refreshTexBtn, clearSaveBtn);
+    gameCard.append(
+      gameLbl,
+      camModeBtn,
+      sensBox,
+      qualBtn,
+      shadowBtn,
+      bloomBtn,
+      filterBtn,
+      camBox,
+      this.textureFolderInfoEl,
+      refreshTexBtn,
+      clearSaveBtn,
+    );
 
     const seedCard = document.createElement("div");
     seedCard.className = "phone-setting-card";
@@ -1150,6 +1221,7 @@ export class PhoneUI {
       ["C / Z", "Chat rápido / Ping LAN"],
       ["1-9 / R / Q", "Armas / Recarregar"],
       ["I / B", "Inventário / Construtor"],
+      ["V", "Alternar Câmera (3ª Pessoa)"],
       ["M / P", "Mapa / Celular"],
     ];
     for (const [k, desc] of controls) {
@@ -1457,6 +1529,9 @@ export class PhoneUI {
       this.renderSteamCard(this.cb.getSteamStatus?.() ?? null);
       void this.cb.onSteamRefresh?.().then((st) => this.renderSteamCard(st)).catch(() => {});
     } else if (this.currentView === "settings") {
+      if (this.cb.getGameSettings) {
+        this.syncGameControlsUi?.(this.cb.getGameSettings());
+      }
       this.applyMuteState(this.cb.isMuted());
       if (this.cb.getRadioVolume && this.radioVolumeSlider && this.radioVolumeLabel) {
         const vol = Math.round(this.cb.getRadioVolume() * 100);
@@ -1467,6 +1542,10 @@ export class PhoneUI {
       this.updateTextureFolderInfo();
       void this.cb.onRefreshMusicFolder?.().then((count) => this.updateMusicFolderInfo(count));
     }
+  }
+
+  syncGameSettings(next: GameSettings) {
+    this.syncGameControlsUi?.(next);
   }
 
   private updateTextureFolderInfo(countOverride?: number) {

@@ -592,7 +592,7 @@ export class Hud {
         this.death.classList.add("hidden");
       }
 
-      this.drawMinimap(local, entities, mission, waypoint, coopPings, job);
+      this.drawMinimap(local, entities, mission, waypoint, coopPings, job, renderer);
     }
 
     // Missão ou Trabalho Ativo
@@ -753,12 +753,15 @@ export class Hud {
     waypoint: Waypoint | null,
     coopPings: CoopPingMarker[] = [],
     job: ActiveJobState | null = null,
+    renderer?: WorldRenderer,
   ) {
     const ctx = this.mctx;
     const size = 180;
     const half = size / 2;
     const viewMeters = 180;
     const scale = size / viewMeters; // px por metro
+    const isTps = !!renderer?.isThirdPerson;
+    const radarRot = isTps ? -Math.PI / 2 - renderer!.cameraHeading : 0;
 
     ctx.save();
     ctx.clearRect(0, 0, size, size);
@@ -768,6 +771,13 @@ export class Hud {
 
     ctx.fillStyle = "#1d6f8a";
     ctx.fillRect(0, 0, size, size);
+
+    ctx.save();
+    if (isTps) {
+      ctx.translate(half, half);
+      ctx.rotate(radarRot);
+      ctx.translate(-half, -half);
+    }
 
     // Desenha apenas o recorte visível do mapa ao redor do jogador (rápido para mapas enormes)
     const pxTile = local.t.x / TILE;
@@ -971,6 +981,23 @@ export class Hud {
     ctx.strokeStyle = "#000";
     ctx.lineWidth = 1.5;
     ctx.stroke();
+
+    ctx.restore();
+
+    if (isTps) {
+      const nAng = -Math.PI / 2 + radarRot;
+      const nx = half + Math.cos(nAng) * (half - 11);
+      const ny = half + Math.sin(nAng) * (half - 11);
+      ctx.fillStyle = "rgba(15, 10, 6, 0.85)";
+      ctx.beginPath();
+      ctx.arc(nx, ny, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#f9c80e";
+      ctx.font = "bold 10px Rubik, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("N", nx, ny + 0.5);
+    }
 
     ctx.restore();
   }

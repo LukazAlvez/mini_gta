@@ -13,6 +13,7 @@ export interface InputMsg {
   t: "input";
   seq: number;
   up: boolean; down: boolean; left: boolean; right: boolean;
+  moveX?: number; moveY?: number;
   fire: boolean; handbrake: boolean; run?: boolean; aiming?: boolean; horn?: boolean;
   aim: number;
   actions: InputAction[];

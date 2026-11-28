@@ -57,6 +57,7 @@ const hudEl = document.getElementById("hud")!;
 const nameInput = document.getElementById("name") as HTMLInputElement;
 const seedInput = document.getElementById("seed-input") as HTMLInputElement | null;
 const seedRandomBtn = document.getElementById("seed-random") as HTMLButtonElement | null;
+const menuCamBtn = document.getElementById("menu-cam-btn") as HTMLButtonElement | null;
 const playBtn = document.getElementById("play") as HTMLButtonElement;
 const menuError = document.getElementById("menu-error")!;
 const menuCustomizerRoot = document.getElementById("menu-customizer")!;
@@ -89,6 +90,53 @@ const dialogueRoot = document.getElementById("dialogue-root")!;
 const speedometerRoot = document.getElementById("speedometer-root")!;
 
 nameInput.value = localStorage.getItem("cc_name") ?? "";
+
+const GAME_SETTINGS_KEY = "cc_game_settings_v1";
+
+function readSavedGameSettings(): GameSettings {
+  const defaults: GameSettings = {
+    quality: "high",
+    shadows: true,
+    bloom: true,
+    camScale: 1,
+    visualFilter: "default",
+    cameraMode: "topdown",
+    tpsSensitivity: 1,
+  };
+  try {
+    const raw = localStorage.getItem(GAME_SETTINGS_KEY);
+    if (raw) return { ...defaults, ...JSON.parse(raw) };
+  } catch {
+    // usa padrão
+  }
+  return defaults;
+}
+
+function writeSavedGameSettings(settings: GameSettings) {
+  try {
+    localStorage.setItem(GAME_SETTINGS_KEY, JSON.stringify(settings));
+  } catch {
+    // ignora erro de quota
+  }
+}
+
+function syncMenuCamBtn() {
+  if (!menuCamBtn) return;
+  const gs = readSavedGameSettings();
+  const isTps = gs.cameraMode === "tps";
+  menuCamBtn.textContent = isTps
+    ? "🎥 Câmera: Terceira Pessoa (3D)"
+    : "🎥 Câmera: Clássica (Aérea HD-2D)";
+  menuCamBtn.classList.toggle("tps", isTps);
+}
+syncMenuCamBtn();
+
+menuCamBtn?.addEventListener("click", () => {
+  const gs = readSavedGameSettings();
+  gs.cameraMode = gs.cameraMode === "tps" ? "topdown" : "tps";
+  writeSavedGameSettings(gs);
+  syncMenuCamBtn();
+});
 
 let currentSteamStatus: SteamStatusResponse | null = null;
 
@@ -354,21 +402,7 @@ function startIntroWorld(seed: number) {
   introSeed = seed;
   introMap = generateCity(seed);
   introRenderer = new WorldRenderer(canvas, introMap, content, composer);
-  try {
-    const rawGs = localStorage.getItem("cc_game_settings_v1");
-    if (rawGs) {
-      introRenderer.applyGameSettings({
-        quality: "high",
-        shadows: true,
-        bloom: true,
-        camScale: 1,
-        visualFilter: "default",
-        ...JSON.parse(rawGs),
-      });
-    }
-  } catch {
-    // usa padrão
-  }
+  introRenderer.applyGameSettings(readSavedGameSettings());
   introRenderer.setLocalAppearancePreview(introAppearance);
   introRenderer.setWardrobeCamera(true, introYaw + introDragYaw, introCloseUp);
 
@@ -606,21 +640,8 @@ function bootGame(seed: number, prebuilt?: { map: CityMap; renderer: WorldRender
   const renderer = prebuilt?.renderer ?? new WorldRenderer(canvas, map, content, composer);
   renderer.setWardrobeCamera(false);
   renderer.setLocalAppearancePreview(null);
-  try {
-    const rawGs = localStorage.getItem("cc_game_settings_v1");
-    if (rawGs) {
-      renderer.applyGameSettings({
-        quality: "high",
-        shadows: true,
-        bloom: true,
-        camScale: 1,
-        visualFilter: "default",
-        ...JSON.parse(rawGs),
-      });
-    }
-  } catch {
-    // usa padrão
-  }
+  let activeGameSettings = readSavedGameSettings();
+  renderer.applyGameSettings(activeGameSettings);
   const hud = new Hud(map, content);
   const speedometer = new Speedometer(speedometerRoot);
   const radio = new VehicleRadio((st) => hud.showRadioBanner(st.name, st.subtitle));
@@ -649,16 +670,18 @@ function bootGame(seed: number, prebuilt?: { map: CityMap; renderer: WorldRender
   );
 
   const updateUiCursorAndCrosshair = () => {
+    const isLocked = document.pointerLockElement === canvas;
     const hideCrosshair =
-      fullMap.isOpen ||
-      wardrobe.isOpen ||
-      shopModal.isOpen ||
-      tuningModal.isOpen ||
-      invModal.isOpen() ||
-      dialogueModal.isOpen ||
-      quickChat.isOpen ||
-      input.chatting ||
-      input.pointerOverUi;
+      !isLocked &&
+      (fullMap.isOpen ||
+        wardrobe.isOpen ||
+        shopModal.isOpen ||
+        tuningModal.isOpen ||
+        invModal.isOpen() ||
+        dialogueModal.isOpen ||
+        quickChat.isOpen ||
+        input.chatting ||
+        input.pointerOverUi);
     crosshairEl.classList.toggle("hidden", hideCrosshair);
     document.body.classList.toggle("ui-cursor", hideCrosshair);
     document.body.classList.toggle("tuning-open", tuningModal.isOpen);
@@ -1191,22 +1214,13 @@ function bootGame(seed: number, prebuilt?: { map: CityMap; renderer: WorldRender
     isMuted: () => sfx.isMuted(),
     getRadioVolume: () => radio.getVolume(),
     onSetRadioVolume: (vol) => radio.setVolume(vol),
-    getGameSettings: (): GameSettings => {
-      try {
-        const raw = localStorage.getItem("cc_game_settings_v1");
-        if (raw) return { quality: "high", shadows: true, bloom: true, camScale: 1, visualFilter: "default", ...JSON.parse(raw) };
-      } catch {
-        // fallback padrão
-      }
-      return { quality: "high", shadows: true, bloom: true, camScale: 1, visualFilter: "default" };
-    },
+    getGameSettings: (): GameSettings => ({ ...activeGameSettings }),
     onChangeGameSettings: (settings) => {
-      try {
-        localStorage.setItem("cc_game_settings_v1", JSON.stringify(settings));
-      } catch {
-        // ignora erro de quota
-      }
-      renderer.applyGameSettings(settings);
+      activeGameSettings = { ...activeGameSettings, ...settings };
+      writeSavedGameSettings(activeGameSettings);
+      renderer.applyGameSettings(activeGameSettings);
+      syncMenuCamBtn();
+      if (!renderer.isThirdPerson) input.syncPointerLock(false);
     },
     onBeep: () => {
       sfx.unlock();
@@ -1424,6 +1438,36 @@ function bootGame(seed: number, prebuilt?: { map: CityMap; renderer: WorldRender
       isDialogueOpen: () => dialogueModal.isOpen,
       onDialogueKey: (code) => dialogueModal.handleKey(code),
       onUiHoverChange: () => updateUiCursorAndCrosshair(),
+      isThirdPerson: () => renderer.isThirdPerson,
+      getThirdPersonSensitivity: () => activeGameSettings.tpsSensitivity ?? 1,
+      onThirdPersonLook: (dx, dy) => renderer.addThirdPersonLook(dx, dy),
+      isAnyUiOpen: () =>
+        phone.isOpen ||
+        fullMap.isOpen ||
+        wardrobe.isOpen ||
+        shopModal.isOpen ||
+        tuningModal.isOpen ||
+        invModal.isOpen() ||
+        dialogueModal.isOpen ||
+        quickChat.isOpen ||
+        builder.isOpen,
+      onToggleCameraMode: () => {
+        const nextMode = activeGameSettings.cameraMode === "tps" ? "topdown" : "tps";
+        activeGameSettings = { ...activeGameSettings, cameraMode: nextMode };
+        writeSavedGameSettings(activeGameSettings);
+        renderer.applyGameSettings(activeGameSettings);
+        phone.syncGameSettings(activeGameSettings);
+        syncMenuCamBtn();
+        input.syncPointerLock(false);
+        sfx.playPhoneBeep();
+        hud.addToast(
+          nextMode === "tps"
+            ? "🎥 Câmera 3ª Pessoa ativada (clique na tela para girar)"
+            : "🎥 Câmera Clássica HD-2D ativada",
+          "#60a5fa",
+        );
+        updateUiCursorAndCrosshair();
+      },
     },
   );
 
@@ -1468,6 +1512,7 @@ function bootGame(seed: number, prebuilt?: { map: CityMap; renderer: WorldRender
   let prevTuningOpen = false;
   let prevInvOpen = false;
   let prevDialogueOpen = false;
+  let prevAnyUiOpen = false;
   let lastTickSent = 0;
   let lastProfileSave = 0;
   let lastTime = performance.now();
@@ -1505,6 +1550,20 @@ function bootGame(seed: number, prebuilt?: { map: CityMap; renderer: WorldRender
         input.releaseGameplayInputs();
       }
       input.refreshPointerOverUi();
+    }
+    const anyUiNow =
+      phone.isOpen ||
+      fullMap.isOpen ||
+      wardrobe.isOpen ||
+      shopModal.isOpen ||
+      tuningModal.isOpen ||
+      invModal.isOpen() ||
+      dialogueModal.isOpen ||
+      quickChat.isOpen ||
+      builder.isOpen;
+    if (anyUiNow !== prevAnyUiOpen) {
+      prevAnyUiOpen = anyUiNow;
+      if (anyUiNow) input.syncPointerLock(false);
     }
     updateUiCursorAndCrosshair();
 
@@ -1701,7 +1760,12 @@ function bootGame(seed: number, prebuilt?: { map: CityMap; renderer: WorldRender
           lastLocalPos.x,
           lastLocalPos.y,
         );
-        net.sendInput(input.pollInput(aim));
+        net.sendInput(
+          input.pollInput(aim, {
+            tpsOnFoot: renderer.isThirdPerson && localAliveOnFoot,
+            camHeading: renderer.cameraHeading,
+          }),
+        );
       }
 
       const activeJob = snap.job ?? null;
@@ -1825,5 +1889,6 @@ function bootGame(seed: number, prebuilt?: { map: CityMap; renderer: WorldRender
     document.body.classList.remove("ui-cursor", "in-vehicle", "phone-open", "tuning-open");
     input.dispose();
     renderer.dispose();
+    syncMenuCamBtn();
   };
 }

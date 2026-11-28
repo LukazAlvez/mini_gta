@@ -109,6 +109,8 @@ export interface InputState {
   down: boolean;
   left: boolean;
   right: boolean;
+  moveX?: number;
+  moveY?: number;
   fire: boolean;
   handbrake: boolean;
   run: boolean;

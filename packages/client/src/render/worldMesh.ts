@@ -33,7 +33,15 @@ export interface CityMeshes {
   groundMeshes: THREE.Mesh[];
   poles: StreetPole[];
   update(worldTime: number): void;
-  updateBuildingOcclusion(dt: number, camPos: THREE.Vector3, targetX: number, targetY: number, targetZ: number): void;
+  updateBuildingOcclusion(
+    dt: number,
+    camPos: THREE.Vector3,
+    targetX: number,
+    targetY: number,
+    targetZ: number,
+    enableFade?: boolean,
+  ): void;
+  clampCameraSegment(ax: number, ay: number, az: number, bx: number, by: number, bz: number): number;
   setNight(nightFactor: number, rainWetness?: number): void;
   setWeather(rainWetness: number): void;
   hideTrashProp(propId: number): void;
@@ -90,7 +98,7 @@ function buildBillboardTexture(themeIdx: number): THREE.CanvasTexture {
   return tex;
 }
 
-function rayIntersectsAABB(
+function raySegmentAABBEntry(
   ox: number,
   oy: number,
   oz: number,
@@ -103,7 +111,7 @@ function rayIntersectsAABB(
   x1: number,
   y1: number,
   z1: number,
-): boolean {
+): number | null {
   let tMin = 0;
   let tMax = 1;
   const checkAxis = (o: number, d: number, bMin: number, bMax: number): boolean => {
@@ -122,7 +130,27 @@ function rayIntersectsAABB(
     tMax = Math.min(tMax, t2);
     return tMin <= tMax;
   };
-  return checkAxis(ox, dx, x0, x1) && checkAxis(oy, dy, y0, y1) && checkAxis(oz, dz, z0, z1) && tMin < tMax;
+  if (checkAxis(ox, dx, x0, x1) && checkAxis(oy, dy, y0, y1) && checkAxis(oz, dz, z0, z1) && tMin < tMax) {
+    return tMin;
+  }
+  return null;
+}
+
+function rayIntersectsAABB(
+  ox: number,
+  oy: number,
+  oz: number,
+  dx: number,
+  dy: number,
+  dz: number,
+  x0: number,
+  y0: number,
+  z0: number,
+  x1: number,
+  y1: number,
+  z1: number,
+): boolean {
+  return raySegmentAABBEntry(ox, oy, oz, dx, dy, dz, x0, y0, z0, x1, y1, z1) !== null;
 }
 
 function makeBoxGeo(
@@ -1673,36 +1701,47 @@ if (occFade > 0.001 && occBayer4x4(gl_FragCoord.xy) < occFade) {
         }
       }
     },
-    updateBuildingOcclusion(dt: number, camPos: THREE.Vector3, targetX: number, targetY: number, targetZ: number) {
+    updateBuildingOcclusion(
+      dt: number,
+      camPos: THREE.Vector3,
+      targetX: number,
+      targetY: number,
+      targetZ: number,
+      enableFade = true,
+    ) {
       const aimY = targetY + 0.9;
       const dx = targetX - camPos.x;
       const dy = aimY - camPos.y;
       const dz = targetZ - camPos.z;
       const minX = Math.min(targetX, camPos.x) - 6.0;
       const maxX = Math.max(targetX, camPos.x) + 6.0;
+      const minZ = Math.min(targetZ, camPos.z) - 6.0;
+      const maxZ = Math.max(targetZ, camPos.z) + 6.0;
 
       const hitIndices = new Set<number>();
-      for (let i = 0; i < buildingBoxes.length; i++) {
-        const box = buildingBoxes[i];
-        if (box.z1 < targetZ - 2.0 || box.z0 > camPos.z + 1.0 || box.x1 < minX || box.x0 > maxX) continue;
-        if (
-          rayIntersectsAABB(
-            camPos.x,
-            camPos.y,
-            camPos.z,
-            dx,
-            dy,
-            dz,
-            box.x0 - 1.35,
-            box.y0,
-            box.z0 - 1.0,
-            box.x1 + 1.35,
-            box.y1,
-            box.z1 + 1.0,
-          )
-        ) {
-          hitIndices.add(i);
-          if (!activeOccluded.has(i)) activeOccluded.set(i, 0);
+      if (enableFade) {
+        for (let i = 0; i < buildingBoxes.length; i++) {
+          const box = buildingBoxes[i];
+          if (box.z1 < minZ || box.z0 > maxZ || box.x1 < minX || box.x0 > maxX) continue;
+          if (
+            rayIntersectsAABB(
+              camPos.x,
+              camPos.y,
+              camPos.z,
+              dx,
+              dy,
+              dz,
+              box.x0 - 1.35,
+              box.y0,
+              box.z0 - 1.0,
+              box.x1 + 1.35,
+              box.y1,
+              box.z1 + 1.0,
+            )
+          ) {
+            hitIndices.add(i);
+            if (!activeOccluded.has(i)) activeOccluded.set(i, 0);
+          }
         }
       }
 
@@ -1733,6 +1772,33 @@ if (occFade > 0.001 && occBayer4x4(gl_FragCoord.xy) < occFade) {
           occMaxUniforms[s].set(-1e9, -1e9, -1e9, 0);
         }
       }
+    },
+    clampCameraSegment(ax: number, ay: number, az: number, bx: number, by: number, bz: number): number {
+      const dx = bx - ax;
+      const dy = by - ay;
+      const dz = bz - az;
+      const pad = 0.34;
+      const minX = Math.min(ax, bx) - pad;
+      const maxX = Math.max(ax, bx) + pad;
+      const minZ = Math.min(az, bz) - pad;
+      const maxZ = Math.max(az, bz) + pad;
+      let bestT = 1;
+      for (let i = 0; i < buildingBoxes.length; i++) {
+        const box = buildingBoxes[i];
+        if (box.x1 < minX || box.x0 > maxX || box.z1 < minZ || box.z0 > maxZ) continue;
+        const x0 = box.x0 - pad;
+        const x1 = box.x1 + pad;
+        const y0 = box.y0;
+        const y1 = box.y1 + 0.25;
+        const z0 = box.z0 - pad;
+        const z1 = box.z1 + pad;
+        if (ax >= x0 && ax <= x1 && ay >= y0 && ay <= y1 && az >= z0 && az <= z1) continue;
+        const tEnter = raySegmentAABBEntry(ax, ay, az, dx, dy, dz, x0, y0, z0, x1, y1, z1);
+        if (tEnter !== null && tEnter > 0 && tEnter < bestT) {
+          bestT = tEnter;
+        }
+      }
+      return bestT < 1 ? Math.max(0.16, bestT - 0.02) : 1;
     },
     setNight(nightFactor: number, rainWetness = 0) {
       const nf = Math.max(0, Math.min(1, nightFactor));

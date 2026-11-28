@@ -225,8 +225,15 @@ export const characterSystem: System = {
       }
       const inWaterBefore = c.interiorId == null && tileAt(w.map, e.t.x, e.t.y) === T.Water;
       const allowWater = !!c.playerId || inWaterBefore;
-      let dx = (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
-      let dy = (inp.down ? 1 : 0) - (inp.up ? 1 : 0);
+      let dx: number;
+      let dy: number;
+      if (inp.moveX !== undefined && inp.moveY !== undefined) {
+        dx = inp.moveX;
+        dy = inp.moveY;
+      } else {
+        dx = (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
+        dy = (inp.down ? 1 : 0) - (inp.up ? 1 : 0);
+      }
       const len = Math.hypot(dx, dy);
       const def = w.content.character(c.defId);
       if (len > 0) { dx /= len; dy /= len; }

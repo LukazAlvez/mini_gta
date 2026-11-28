@@ -37,6 +37,25 @@ body.ui-cursor #game { cursor: auto; }
 .seed-row input { margin-top: 0; flex: 1; font-size: 14px; padding: 8px 10px; }
 #seed-random { padding: 0 12px; border: 2px solid #8a3b12; border-radius: 4px; background: #f9c80e; color: #3b1d0c; font-size: 16px; cursor: pointer; }
 #seed-random:hover { background: #ffe05c; }
+.menu-cam-btn {
+  width: 100%;
+  margin-bottom: 10px;
+  padding: 9px 12px;
+  border-radius: 5px;
+  border: 1px solid rgba(249, 200, 14, 0.45);
+  background: rgba(59, 29, 12, 0.72);
+  color: #ffe9c0;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.menu-cam-btn:hover { background: rgba(94, 47, 19, 0.9); border-color: #f9c80e; }
+.menu-cam-btn.tps {
+  background: rgba(29, 78, 216, 0.45);
+  border-color: #60a5fa;
+  color: #e0f2fe;
+}
 #play { width: 100%; padding: 14px; font-family: "Press Start 2P", monospace; font-size: 13px; background: #2e8b3e; color: #fff; border: 0; border-bottom: 4px solid #1b5a26; border-radius: 4px; cursor: pointer; }
 #play:hover { background: #38a34a; }
 #menu-error { min-height: 20px; margin-top: 10px; color: #ff8a7a; font-size: 13px; }

@@ -24,6 +24,11 @@ export interface InputOverlayHooks {
   isDialogueOpen?: () => boolean;
   onDialogueKey?: (code: string) => boolean;
   onUiHoverChange?: () => void;
+  isThirdPerson?: () => boolean;
+  getThirdPersonSensitivity?: () => number;
+  onThirdPersonLook?: (dxRad: number, dyRad: number) => void;
+  onToggleCameraMode?: () => void;
+  isAnyUiOpen?: () => boolean;
 }
 
 const UI_INTERACT_SELECTOR = "#phone-root, #fullmap-root, #wardrobe-root, #shop-root, #tuning-root, #quickchat-root, #builder-root, #dialogue-root, #phone-btn, #chat, #chat-wrap";
@@ -85,6 +90,30 @@ export class InputController {
     window.addEventListener(
       "mousemove",
       (e) => {
+        if (document.pointerLockElement === this.canvas) {
+          if (
+            this.hooks.isThirdPerson?.() &&
+            !this.chatting &&
+            !this.isOverlayBlocking() &&
+            !this.hooks.isAnyUiOpen?.()
+          ) {
+            const sens = 0.0022 * (this.hooks.getThirdPersonSensitivity?.() ?? 1);
+            this.hooks.onThirdPersonLook?.(e.movementX * sens, e.movementY * sens);
+          }
+          const cx = window.innerWidth * 0.5;
+          const cy = window.innerHeight * 0.5;
+          this.lastMouseClient.x = cx;
+          this.lastMouseClient.y = cy;
+          this.crosshairEl.style.left = `${cx}px`;
+          this.crosshairEl.style.top = `${cy}px`;
+          this.mouseNdc.x = 0;
+          this.mouseNdc.y = 0;
+          if (this.pointerOverUi) {
+            this.pointerOverUi = false;
+            this.hooks.onUiHoverChange?.();
+          }
+          return;
+        }
         this.lastMouseClient.x = e.clientX;
         this.lastMouseClient.y = e.clientY;
         this.crosshairEl.style.left = `${e.clientX}px`;
@@ -100,6 +129,25 @@ export class InputController {
       { capture: true, signal },
     );
 
+    document.addEventListener(
+      "pointerlockchange",
+      () => {
+        if (document.pointerLockElement === this.canvas) {
+          const cx = window.innerWidth * 0.5;
+          const cy = window.innerHeight * 0.5;
+          this.lastMouseClient.x = cx;
+          this.lastMouseClient.y = cy;
+          this.crosshairEl.style.left = `${cx}px`;
+          this.crosshairEl.style.top = `${cy}px`;
+          this.mouseNdc.x = 0;
+          this.mouseNdc.y = 0;
+          this.pointerOverUi = false;
+        }
+        this.hooks.onUiHoverChange?.();
+      },
+      { signal },
+    );
+
     this.canvas.addEventListener("contextmenu", (e) => e.preventDefault(), { signal });
     this.canvas.addEventListener(
       "auxclick",
@@ -113,7 +161,15 @@ export class InputController {
       (e) => {
         this.onFirstInteract();
         if (this.chatting || this.isOverlayBlocking() || isMenuVisible()) return;
-        if (isUiEventTarget(e.target) || isUiEventTarget(document.elementFromPoint(e.clientX, e.clientY))) return;
+        if (
+          document.pointerLockElement !== this.canvas &&
+          (isUiEventTarget(e.target) || isUiEventTarget(document.elementFromPoint(e.clientX, e.clientY)))
+        ) {
+          return;
+        }
+        if (this.hooks.isThirdPerson?.() && !this.hooks.isAnyUiOpen?.()) {
+          this.syncPointerLock(true);
+        }
         if (e.button === 1) {
           e.preventDefault();
           this.hooks.onQuickPing?.();
@@ -200,7 +256,42 @@ export class InputController {
     return this.pointerOverUi;
   }
 
+  syncPointerLock(allowAcquire = false) {
+    const wantLock = !!(
+      this.hooks.isThirdPerson?.() &&
+      !this.chatting &&
+      !isMenuVisible() &&
+      !this.isOverlayBlocking() &&
+      !this.hooks.isAnyUiOpen?.()
+    );
+    if (!wantLock) {
+      if (document.pointerLockElement === this.canvas) {
+        try {
+          document.exitPointerLock();
+        } catch {
+          // ignora
+        }
+      }
+      return;
+    }
+    if (allowAcquire && document.pointerLockElement !== this.canvas) {
+      try {
+        const req = this.canvas.requestPointerLock?.() as unknown as Promise<void> | undefined;
+        req?.catch?.(() => {});
+      } catch {
+        // ignora rejeição do navegador
+      }
+    }
+  }
+
   dispose() {
+    if (document.pointerLockElement === this.canvas) {
+      try {
+        document.exitPointerLock();
+      } catch {
+        // ignora
+      }
+    }
     this.ac.abort();
     this.releaseGameplayInputs();
     if (this.chatting) this.closeChat();
@@ -209,6 +300,7 @@ export class InputController {
   private openChat() {
     this.chatting = true;
     this.releaseGameplayInputs();
+    this.syncPointerLock(false);
     this.chatInputEl.value = "";
     this.chatInputEl.classList.remove("hidden");
     this.chatInputEl.focus();
@@ -262,6 +354,12 @@ export class InputController {
     if (e.code === "KeyP" && !e.repeat) {
       e.preventDefault();
       this.hooks.onTogglePhone?.();
+      return;
+    }
+
+    if (e.code === "KeyV" && !e.repeat) {
+      e.preventDefault();
+      this.hooks.onToggleCameraMode?.();
       return;
     }
 
@@ -372,7 +470,7 @@ export class InputController {
     return !this.chatting && !this.isOverlayBlocking() && this.keys.has("Space");
   }
 
-  pollInput(aim: number): InputMsg {
+  pollInput(aim: number, opts?: { tpsOnFoot?: boolean; camHeading?: number }): InputMsg {
     this.urgentDirty = false;
     const overlayBlocking = this.isOverlayBlocking();
     if (overlayBlocking && !this.wasMapOpen) {
@@ -383,13 +481,44 @@ export class InputController {
     const actions = this.actions;
     this.actions = [];
     const blocked = this.chatting || overlayBlocking;
+    const up = !blocked && (this.keys.has("KeyW") || this.keys.has("ArrowUp"));
+    const down = !blocked && (this.keys.has("KeyS") || this.keys.has("ArrowDown"));
+    const left = !blocked && (this.keys.has("KeyA") || this.keys.has("ArrowLeft"));
+    const right = !blocked && (this.keys.has("KeyD") || this.keys.has("ArrowRight"));
+
+    let moveX: number | undefined;
+    let moveY: number | undefined;
+    if (!blocked && opts?.tpsOnFoot && opts.camHeading !== undefined) {
+      const fwd = (up ? 1 : 0) - (down ? 1 : 0);
+      const str = (right ? 1 : 0) - (left ? 1 : 0);
+      if (fwd !== 0 || str !== 0) {
+        const fx = Math.cos(opts.camHeading);
+        const fy = Math.sin(opts.camHeading);
+        const rx = -fy;
+        const ry = fx;
+        let mx = fx * fwd + rx * str;
+        let my = fy * fwd + ry * str;
+        const len = Math.hypot(mx, my);
+        if (len > 0) {
+          mx /= len;
+          my /= len;
+        }
+        moveX = Math.round(mx * 1000) / 1000;
+        moveY = Math.round(my * 1000) / 1000;
+      } else {
+        moveX = 0;
+        moveY = 0;
+      }
+    }
+
     return {
       t: "input",
       seq: ++this.seq,
-      up: !blocked && (this.keys.has("KeyW") || this.keys.has("ArrowUp")),
-      down: !blocked && (this.keys.has("KeyS") || this.keys.has("ArrowDown")),
-      left: !blocked && (this.keys.has("KeyA") || this.keys.has("ArrowLeft")),
-      right: !blocked && (this.keys.has("KeyD") || this.keys.has("ArrowRight")),
+      up,
+      down,
+      left,
+      right,
+      ...(moveX !== undefined && moveY !== undefined ? { moveX, moveY } : {}),
       fire: !blocked && this.fireDown,
       handbrake: !blocked && this.keys.has("Space"),
       horn: !blocked && this.keys.has("KeyH"),

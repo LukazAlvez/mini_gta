@@ -376,6 +376,19 @@ export class GameRoom {
         inp.down = !!msg.down;
         inp.left = !!msg.left;
         inp.right = !!msg.right;
+        if (
+          typeof msg.moveX === "number" &&
+          typeof msg.moveY === "number" &&
+          Number.isFinite(msg.moveX) &&
+          Number.isFinite(msg.moveY)
+        ) {
+          const mLen = Math.hypot(msg.moveX, msg.moveY);
+          inp.moveX = mLen > 1 ? msg.moveX / mLen : msg.moveX;
+          inp.moveY = mLen > 1 ? msg.moveY / mLen : msg.moveY;
+        } else {
+          inp.moveX = undefined;
+          inp.moveY = undefined;
+        }
         inp.fire = !!msg.fire;
         inp.handbrake = !!msg.handbrake;
         inp.run = !!msg.run;

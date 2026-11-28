@@ -11,6 +11,7 @@ import {
   DEFAULT_APPEARANCE,
   elevationAt,
   getAllServicePoints,
+  getInteriorLayout,
   lerp,
   SANDBOX_CATALOG_MAP,
   wrapAngle,
@@ -69,6 +70,7 @@ const TiltShiftShader = {
     uResolution: { value: new THREE.Vector2(1280, 720) },
     uGta4: { value: 0 },
     uTime: { value: 0 },
+    uTiltStrength: { value: 1 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -82,10 +84,11 @@ const TiltShiftShader = {
     uniform vec2 uResolution;
     uniform float uGta4;
     uniform float uTime;
+    uniform float uTiltStrength;
     varying vec2 vUv;
     void main() {
       float band = abs(vUv.y - 0.48);
-      float blur = smoothstep(0.32, 0.62, band);
+      float blur = smoothstep(0.32, 0.62, band) * uTiltStrength;
       vec2 px = (1.2 * blur) / uResolution;
       vec4 col = texture2D(tDiffuse, vUv) * 0.4;
       col += texture2D(tDiffuse, vUv + vec2(px.x, 0.0)) * 0.15;
@@ -372,6 +375,16 @@ export class WorldRenderer {
   private elapsed = 0;
   private gta4Filter = false;
   private gta4Blend = 0;
+  private cameraMode: "topdown" | "tps" = "topdown";
+  private tpsBlend = 0;
+  private tpsYaw = -Math.PI / 2;
+  private tpsPitch = 0.22;
+  private tpsAdsBlend = 0;
+  private tpsIdleMouseTime = 99;
+  private tpsAlignedOnce = false;
+  private currentCamHeading = -Math.PI / 2;
+  private _camDirScratch = new THREE.Vector3();
+  private _tpsCharPos = new THREE.Vector3();
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -1628,8 +1641,15 @@ export class WorldRenderer {
       if (showHp) {
         vis.hpFill.scale.x = Math.max(0.02, hpRatio);
         vis.hpFill.position.x = -0.52 * (1 - Math.max(0.02, hpRatio));
+        vis.hpBg.quaternion.copy(this.camera.quaternion);
       }
       if (vis.tag) vis.tag.visible = !dead;
+      if (e.id === localEntityId && !inVehicle && this.tpsBlend > 0.6) {
+        this._tpsCharPos.set(e.t.x, vis.group.position.y + 1.3, e.t.y);
+        if (this.camera.position.distanceTo(this._tpsCharPos) < 0.75) {
+          vis.group.visible = false;
+        }
+      }
     }
 
     // Remove entidades que sumiram
@@ -1732,7 +1752,9 @@ export class WorldRenderer {
       this.pingMarkers[i].group.scale.set(pulse, 1, pulse);
     }
 
-    // 4. Câmera seguindo jogador local (com zoom out em veículos e tremor em explosões)
+    // 4. Câmera seguindo jogador local (com zoom out em veículos, tremor e modo 3ª pessoa opcional)
+    this.tpsBlend += ((this.cameraMode === "tps" ? 1 : 0) - this.tpsBlend) * (1 - Math.exp(-8.5 * dt));
+
     const local = localEntityId != null ? entById.get(localEntityId) : undefined;
     const targetEnt = local?.character?.vehicleId != null
       ? entById.get(local.character.vehicleId) ?? local
@@ -1755,9 +1777,14 @@ export class WorldRenderer {
       this.camLead.x += (lx - this.camLead.x) * kLead;
       this.camLead.y += (lz - this.camLead.y) * kLead;
 
+      const leadScale = 1 - this.tpsBlend;
       const isShopInt = inInterior && !localInteriorId?.startsWith("casa_");
-      const tx = isShopInt ? lerp(targetEnt.t.x, 0, 0.25) : targetEnt.t.x + (inInterior ? 0 : this.camLead.x);
-      const tz = isShopInt ? lerp(targetEnt.t.y, -0.35, 0.25) : targetEnt.t.y + (inInterior ? 0 : this.camLead.y);
+      const tx = isShopInt
+        ? lerp(targetEnt.t.x, 0, 0.25)
+        : targetEnt.t.x + (inInterior ? 0 : this.camLead.x * leadScale);
+      const tz = isShopInt
+        ? lerp(targetEnt.t.y, -0.35, 0.25)
+        : targetEnt.t.y + (inInterior ? 0 : this.camLead.y * leadScale);
       const ty = inInterior
         ? 0
         : targetEnt.vehicle?.defId && this.content.vehicle(targetEnt.vehicle.defId).kind === "boat"
@@ -1766,10 +1793,11 @@ export class WorldRenderer {
       if (Math.hypot(tx - this.camFocus.x, tz - this.camFocus.z) > 24) {
         this.camFocus.set(tx, ty, tz);
       } else {
-        const k = 1 - Math.exp(-(inCar ? 15 : 11) * dt);
+        const followRate = lerp(inCar ? 15 : 11, inCar ? 26 : 24, this.tpsBlend);
+        const k = 1 - Math.exp(-followRate * dt);
         this.camFocus.x = lerp(this.camFocus.x, tx, k);
         this.camFocus.z = lerp(this.camFocus.z, tz, k);
-        const ky = 1 - Math.exp(-9 * dt);
+        const ky = 1 - Math.exp(-lerp(9, 18, this.tpsBlend) * dt);
         this.camFocus.y = lerp(this.camFocus.y, ty, ky);
       }
     }
@@ -1799,12 +1827,112 @@ export class WorldRenderer {
       this.shake = 0;
     }
 
-    const basePosX = this.camFocus.x + lookOffX + sx;
-    const basePosY = this.camFocus.y + camH;
-    const basePosZ = this.camFocus.z + camZ + sz;
-    const baseLookX = this.camFocus.x + lookOffX;
-    const baseLookY = this.camFocus.y + lerp(0.8, 1.05, this.inspectBlend);
-    const baseLookZ = this.camFocus.z;
+    let basePosX = this.camFocus.x + lookOffX + sx;
+    let basePosY = this.camFocus.y + camH;
+    let basePosZ = this.camFocus.z + camZ + sz;
+    let baseLookX = this.camFocus.x + lookOffX;
+    let baseLookY = this.camFocus.y + lerp(0.8, 1.05, this.inspectBlend);
+    let baseLookZ = this.camFocus.z;
+
+    const inCarNow = !!targetEnt?.vehicle;
+    if (this.tpsBlend > 0.001) {
+      if (!this.tpsAlignedOnce && targetEnt) {
+        this.tpsAlignedOnce = true;
+        this.tpsYaw = wrapAngle(targetEnt.t.rot);
+        this.tpsPitch = 0.22;
+      }
+      this.tpsIdleMouseTime += dt;
+      const isAimingNow = !!(local?.character?.aiming);
+      const adsTarget = !inCarNow && isAimingNow ? 1 : 0;
+      this.tpsAdsBlend += (adsTarget - this.tpsAdsBlend) * (1 - Math.exp(-12 * dt));
+
+      if (
+        inCarNow &&
+        targetEnt &&
+        Math.hypot(targetEnt.vel.x, targetEnt.vel.y) > 1.1 &&
+        !isAimingNow &&
+        this.tpsIdleMouseTime > 1.15
+      ) {
+        const diff = wrapAngle(targetEnt.t.rot - this.tpsYaw);
+        this.tpsYaw = wrapAngle(this.tpsYaw + diff * (1 - Math.exp(-3.2 * dt)));
+        this.tpsPitch = lerp(this.tpsPitch, 0.22, 1 - Math.exp(-1.8 * dt));
+      }
+
+      const fx = Math.cos(this.tpsYaw);
+      const fz = Math.sin(this.tpsYaw);
+      const rx = -fz;
+      const rz = fx;
+      const cosP = Math.cos(this.tpsPitch);
+      const sinP = Math.sin(this.tpsPitch);
+
+      let pivotY: number;
+      let dist: number;
+      let shoulder: number;
+      if (inCarNow && targetEnt?.vehicle) {
+        const vDef = this.content.vehicle(targetEnt.vehicle.defId);
+        pivotY = this.camFocus.y + vDef.height * 0.72 + 0.58 + (targetEnt.vehicle.airY ?? 0);
+        dist = (vDef.length * 0.92 + 3.8 + this.camZoom * 2.0) * this.camScale;
+        shoulder = isAimingNow ? 0.48 : 0;
+      } else {
+        const swimOff = local?.character?.swimming ? -0.55 : 0;
+        pivotY = this.camFocus.y + lerp(1.36, 1.46, this.tpsAdsBlend) + swimOff;
+        dist = inInterior
+          ? lerp(2.9, 2.0, this.tpsAdsBlend)
+          : lerp(4.3, 2.5, this.tpsAdsBlend) * this.camScale;
+        shoulder = lerp(0.38, 0.62, this.tpsAdsBlend);
+      }
+
+      const ax = this.camFocus.x + rx * shoulder;
+      const ay = pivotY;
+      const az = this.camFocus.z + rz * shoulder;
+      const wantX = ax - fx * cosP * dist;
+      const wantY = ay + sinP * dist;
+      const wantZ = az - fz * cosP * dist;
+
+      let tpsPosX = wantX;
+      let tpsPosY = wantY;
+      let tpsPosZ = wantZ;
+      if (!hideWorld) {
+        const tSafe = this.city.clampCameraSegment(ax, ay, az, wantX, wantY, wantZ);
+        tpsPosX = lerp(ax, wantX, tSafe);
+        tpsPosY = lerp(ay, wantY, tSafe);
+        tpsPosZ = lerp(az, wantZ, tSafe);
+        tpsPosY = Math.max(this.groundY(tpsPosX, tpsPosZ) + 0.45, tpsPosY);
+      } else if (inInterior && localInteriorId) {
+        const layout = getInteriorLayout(localInteriorId);
+        tpsPosX = clamp(tpsPosX, -layout.halfW + 0.45, layout.halfW - 0.45);
+        tpsPosZ = clamp(tpsPosZ, -layout.halfD + 0.45, layout.halfD - 0.45);
+        tpsPosY = clamp(tpsPosY, 0.65, 3.3);
+      }
+
+      tpsPosX += sx * 0.35;
+      tpsPosZ += sz * 0.35;
+      const tpsLookX = ax + fx * cosP * 14;
+      const tpsLookY = ay - sinP * 14;
+      const tpsLookZ = az + fz * cosP * 14;
+
+      basePosX = lerp(basePosX, tpsPosX, this.tpsBlend);
+      basePosY = lerp(basePosY, tpsPosY, this.tpsBlend);
+      basePosZ = lerp(basePosZ, tpsPosZ, this.tpsBlend);
+      baseLookX = lerp(baseLookX, tpsLookX, this.tpsBlend);
+      baseLookY = lerp(baseLookY, tpsLookY, this.tpsBlend);
+      baseLookZ = lerp(baseLookZ, tpsLookZ, this.tpsBlend);
+    }
+
+    const tpsFov = inCarNow ? lerp(58, 66, this.camZoom) : lerp(58, 46, this.tpsAdsBlend);
+    const wantFov = lerp(36, tpsFov, this.tpsBlend);
+    const wantNear = lerp(0.5, 0.22, this.tpsBlend);
+    const wantFar = lerp(220, 380, this.tpsBlend);
+    if (
+      Math.abs(this.camera.fov - wantFov) > 0.02 ||
+      Math.abs(this.camera.near - wantNear) > 0.005 ||
+      Math.abs(this.camera.far - wantFar) > 0.5
+    ) {
+      this.camera.fov = wantFov;
+      this.camera.near = wantNear;
+      this.camera.far = wantFar;
+      this.camera.updateProjectionMatrix();
+    }
 
     const dlgTarget = this.dialogueCam ?? this.lastDialogueCam;
     const studioEnt = inStudio && studioTargetId != null ? entById.get(studioTargetId) : undefined;
@@ -1969,6 +2097,11 @@ export class WorldRenderer {
       this.camera.lookAt(baseLookX, baseLookY, baseLookZ);
     }
 
+    this.camera.getWorldDirection(this._camDirScratch);
+    if (Math.hypot(this._camDirScratch.x, this._camDirScratch.z) > 0.001) {
+      this.currentCamHeading = Math.atan2(this._camDirScratch.z, this._camDirScratch.x);
+    }
+
     if (targetEnt && !hideWorld) {
       this.city.updateBuildingOcclusion(
         dt,
@@ -1976,6 +2109,7 @@ export class WorldRenderer {
         targetEnt.t.x,
         this.groundY(targetEnt.t.x, targetEnt.t.y),
         targetEnt.t.y,
+        this.tpsBlend < 0.5,
       );
     }
 
@@ -1988,6 +2122,7 @@ export class WorldRenderer {
     const gf = this.gta4Blend;
     this.tiltPass.uniforms.uGta4.value = gf;
     this.tiltPass.uniforms.uTime.value = this.elapsed;
+    this.tiltPass.uniforms.uTiltStrength.value = 1 - this.tpsBlend;
     this.bloomPass.radius = lerp(0.4, 0.68, gf);
 
     if (hideWorld) {
@@ -2038,6 +2173,10 @@ export class WorldRenderer {
         this.scene.environmentIntensity *= lerp(1.0, 0.72, gf);
         this.renderer.toneMappingExposure *= lerp(1.0, 0.88, gf);
         this.bloomPass.strength += gf * lerp(0.08, 0.16, day.nightFactor);
+      }
+
+      if (this.tpsBlend > 0.001) {
+        this.fog.density *= lerp(1.0, 0.52, this.tpsBlend);
       }
 
       this.city.setNight(day.nightFactor, this.rainWetnessSmooth);
@@ -2133,9 +2272,36 @@ export class WorldRenderer {
 
   screenToWorldAim(ndcX: number, ndcY: number, playerX: number, playerY: number): number {
     const baseY = this.activeInteriorId ? 0 : this.groundY(playerX, playerY);
+    if (this.cameraMode === "tps") {
+      this.raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), this.camera);
+      const ray = this.raycaster.ray;
+      const planeY = baseY + 1.05;
+      let dist = 28;
+      if (ray.direction.y < -0.03) {
+        const t = (planeY - ray.origin.y) / ray.direction.y;
+        if (t > 1.2 && t < 65) dist = t;
+      }
+      const tx = ray.origin.x + ray.direction.x * dist;
+      const tz = ray.origin.z + ray.direction.z * dist;
+      return Math.atan2(tz - playerY, tx - playerX);
+    }
     const hit = this.raycastGround(ndcX, ndcY, baseY + 1.0);
     if (!hit) return 0;
     return Math.atan2(hit.z - playerY, hit.x - playerX);
+  }
+
+  get isThirdPerson(): boolean {
+    return this.cameraMode === "tps";
+  }
+
+  get cameraHeading(): number {
+    return this.currentCamHeading;
+  }
+
+  addThirdPersonLook(dxRad: number, dyRad: number) {
+    this.tpsYaw = wrapAngle(this.tpsYaw + dxRad);
+    this.tpsPitch = clamp(this.tpsPitch + dyRad, -0.22, 0.68);
+    this.tpsIdleMouseTime = 0;
   }
 
   setInventoryInspectMode(active: boolean) {
@@ -2171,6 +2337,8 @@ export class WorldRenderer {
     bloom: boolean;
     camScale: number;
     visualFilter?: "default" | "gta4";
+    cameraMode?: "topdown" | "tps";
+    tpsSensitivity?: number;
   }) {
     const pr =
       opts.quality === "high"
@@ -2183,14 +2351,36 @@ export class WorldRenderer {
     this.bloomPass.enabled = opts.bloom;
     this.camScale = clamp(opts.camScale, 0.75, 1.35);
     this.gta4Filter = opts.visualFilter === "gta4";
+    const nextMode: "topdown" | "tps" = opts.cameraMode === "tps" ? "tps" : "topdown";
+    if (nextMode === "tps" && this.cameraMode !== "tps") {
+      this.tpsAlignedOnce = false;
+    }
+    this.cameraMode = nextMode;
     if (this.elapsed < 0.05) {
       this.gta4Blend = this.gta4Filter ? 1 : 0;
+      this.tpsBlend = this.cameraMode === "tps" ? 1 : 0;
     }
   }
 
   screenToWorldPoint(ndcX: number, ndcY: number): { x: number; y: number } | null {
     const hit = this.raycastGround(ndcX, ndcY, this.camFocus.y);
-    return hit ? { x: hit.x, y: hit.z } : null;
+    if (hit) {
+      const dist = Math.hypot(hit.x - this.camFocus.x, hit.z - this.camFocus.z);
+      if (this.cameraMode !== "tps" || dist <= 120) {
+        return { x: hit.x, y: hit.z };
+      }
+    }
+    if (this.cameraMode === "tps") {
+      this.camera.getWorldDirection(this._camDirScratch);
+      const hl = Math.hypot(this._camDirScratch.x, this._camDirScratch.z);
+      if (hl > 0.001) {
+        return {
+          x: this.camFocus.x + (this._camDirScratch.x / hl) * 14,
+          y: this.camFocus.z + (this._camDirScratch.z / hl) * 14,
+        };
+      }
+    }
+    return null;
   }
 
   setBuildPreview(preview: { itemId: string; x: number; y: number; rot: number; removeMode: boolean } | null) {
