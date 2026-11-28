@@ -1,0 +1,21 @@
+{
+  "id": "faca",
+  "name": "Faca Tática",
+  "description": "Lâmina leve de saque rápido e golpes ágeis em curta distância.",
+  "kind": "melee",
+  "price": 60,
+  "damage": 30,
+  "fireRate": 3.4,
+  "range": 2.3,
+  "spread": 0.9,
+  "pellets": 1,
+  "magazine": 1,
+  "reloadTime": 0.1,
+  "automatic": false,
+  "tracerColor": "#e2e8f0",
+  "meleeStyle": "slash",
+  "sprite": "/sprites/weapons/faca.png",
+  "spriteScale": 0.28,
+  "twoHanded": false,
+  "grip": [-0.30, -0.05]
+}

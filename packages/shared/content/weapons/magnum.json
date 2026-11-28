@@ -1,0 +1,22 @@
+{
+  "id": "magnum",
+  "name": "Magnum .44",
+  "description": "Revólver pesado de cano longo com poder de parada brutal por disparo.",
+  "kind": "gun",
+  "ammoGroup": "pistol",
+  "price": 340,
+  "damage": 48,
+  "fireRate": 1.9,
+  "range": 30,
+  "spread": 0.022,
+  "pellets": 1,
+  "magazine": 6,
+  "reloadTime": 1.7,
+  "automatic": false,
+  "tracerColor": "#fde68a",
+  "vehicleDamageMul": 1.25,
+  "sprite": "/sprites/weapons/magnum.png",
+  "spriteScale": 0.34,
+  "twoHanded": false,
+  "grip": [-0.30, -0.22]
+}

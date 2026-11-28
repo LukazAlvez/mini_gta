@@ -1,0 +1,23 @@
+{
+  "id": "rpg",
+  "name": "Lança-Foguetes RPG",
+  "description": "Dispara foguetes explosivos que destroem veículos e grupos de inimigos.",
+  "kind": "gun",
+  "price": 1250,
+  "damage": 140,
+  "fireRate": 0.65,
+  "range": 42,
+  "spread": 0.02,
+  "pellets": 1,
+  "magazine": 1,
+  "reloadTime": 2.3,
+  "automatic": false,
+  "tracerColor": "#86efac",
+  "vehicleDamageMul": 2.5,
+  "explosive": true,
+  "sprite": "/sprites/weapons/rpg.png",
+  "spriteScale": 0.38,
+  "twoHanded": true,
+  "grip": [-0.08, -0.24],
+  "foregrip": [0.10, -0.22]
+}

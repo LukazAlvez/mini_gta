@@ -1,0 +1,22 @@
+{
+  "id": "taco",
+  "name": "Taco de Madeira",
+  "description": "Porrete clássico de briga de rua. Golpe forte em curta distância.",
+  "kind": "melee",
+  "price": 70,
+  "damage": 42,
+  "fireRate": 2.0,
+  "range": 2.5,
+  "spread": 1.0,
+  "pellets": 1,
+  "magazine": 1,
+  "reloadTime": 0.1,
+  "automatic": false,
+  "tracerColor": "#fed7aa",
+  "meleeStyle": "slash",
+  "sprite": "/sprites/weapons/taco.png",
+  "spriteScale": 0.30,
+  "twoHanded": true,
+  "grip": [-0.34, 0.0],
+  "foregrip": [-0.14, 0.0]
+}

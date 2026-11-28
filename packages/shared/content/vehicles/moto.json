@@ -1,0 +1,22 @@
+{
+  "id": "motoca",
+  "name": "Motoca 160",
+  "description": "A rainha do Norte: leva garupa. Muito rápida, mas frágil.",
+  "model": "moto",
+  "kind": "moto",
+  "maxSpeed": 24,
+  "reverseSpeed": 3,
+  "accel": 13,
+  "brake": 22,
+  "turnRate": 3.4,
+  "grip": 9,
+  "handbrakeGrip": 2.0,
+  "hp": 90,
+  "seats": 2,
+  "length": 2.0,
+  "width": 0.7,
+  "height": 1.1,
+  "colors": ["#c0392b", "#1f1f22", "#e8e4da", "#2e5c9a"],
+  "mass": 0.4,
+  "spawnWeight": 3
+}

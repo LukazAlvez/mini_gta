@@ -1,0 +1,23 @@
+{
+  "id": "trator",
+  "name": "Trator Agrícola 4x4",
+  "description": "Tração off-road nata. Pressione E na fazenda para plantar e colher canteiros próximos com +1 bônus!",
+  "model": "trator",
+  "kind": "car",
+  "maxSpeed": 13.5,
+  "reverseSpeed": 5.5,
+  "accel": 8.2,
+  "brake": 18,
+  "turnRate": 2.3,
+  "grip": 8.5,
+  "handbrakeGrip": 3.0,
+  "hp": 340,
+  "seats": 1,
+  "length": 3.7,
+  "width": 2.05,
+  "height": 2.45,
+  "colors": ["#16a34a", "#dc2626", "#2563eb", "#eab308"],
+  "mass": 2.8,
+  "spawnWeight": 1,
+  "hornPitch": 0.72
+}

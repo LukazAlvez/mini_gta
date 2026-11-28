@@ -1,0 +1,23 @@
+{
+  "id": "scar",
+  "name": "Rifle SCAR-H",
+  "description": "Fuzil de combate pesado dourado: precisão, alcance e dano elevados.",
+  "kind": "gun",
+  "ammoGroup": "rifle",
+  "price": 740,
+  "damage": 31,
+  "fireRate": 7.6,
+  "range": 40,
+  "spread": 0.032,
+  "pellets": 1,
+  "magazine": 25,
+  "reloadTime": 1.55,
+  "automatic": true,
+  "tracerColor": "#fef08a",
+  "vehicleDamageMul": 1.25,
+  "sprite": "/sprites/weapons/scar.png",
+  "spriteScale": 0.36,
+  "twoHanded": true,
+  "grip": [-0.24, -0.20],
+  "foregrip": [0.14, -0.10]
+}

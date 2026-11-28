@@ -1,0 +1,18 @@
+{
+  "id": "revolver38",
+  "name": "Revólver .38 \"Trezoitão\"",
+  "description": "O clássico do interior. Seis tiros, recarga lenta, confiável.",
+  "damage": 28,
+  "fireRate": 2.6,
+  "range": 26,
+  "spread": 0.03,
+  "pellets": 1,
+  "magazine": 6,
+  "reloadTime": 1.6,
+  "automatic": false,
+  "tracerColor": "#ffe9a8",
+  "sprite": "/sprites/weapons/revolver38.png",
+  "spriteScale": 0.34,
+  "twoHanded": false,
+  "grip": [-0.28, -0.24]
+}

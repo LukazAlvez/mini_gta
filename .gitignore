@@ -1,0 +1,10 @@
+node_modules/
+dist/
+build/
+CapimDourado.exe
+*.log
+.DS_Store
+backup_hd2d/
+musicas/*
+!musicas/LEIA-ME.txt
+sons/*.zip

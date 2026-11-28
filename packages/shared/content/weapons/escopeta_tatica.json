@@ -1,0 +1,23 @@
+{
+  "id": "escopeta_tatica",
+  "name": "Escopeta Tática",
+  "description": "Calibre 12 semiautomática de 6 cartuchos — devastadora em combate urbano.",
+  "kind": "gun",
+  "ammoGroup": "shotgun",
+  "price": 460,
+  "damage": 13,
+  "fireRate": 2.4,
+  "range": 15,
+  "spread": 0.25,
+  "pellets": 7,
+  "magazine": 6,
+  "reloadTime": 1.75,
+  "automatic": false,
+  "tracerColor": "#fb923c",
+  "vehicleDamageMul": 1.4,
+  "sprite": "/sprites/weapons/escopeta_tatica.png",
+  "spriteScale": 0.34,
+  "twoHanded": true,
+  "grip": [-0.24, -0.18],
+  "foregrip": [0.16, -0.10]
+}

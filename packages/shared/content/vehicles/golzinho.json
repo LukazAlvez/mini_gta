@@ -1,0 +1,22 @@
+{
+  "id": "golzinho",
+  "name": "Golzinho Bola",
+  "description": "O mais vendido do Brasil por décadas. Rápido, leve e fácil de achar em qualquer esquina.",
+  "model": "gol",
+  "kind": "car",
+  "maxSpeed": 22,
+  "reverseSpeed": 6,
+  "accel": 10.5,
+  "brake": 20,
+  "turnRate": 2.6,
+  "grip": 6.5,
+  "handbrakeGrip": 1.1,
+  "hp": 160,
+  "seats": 4,
+  "length": 3.9,
+  "width": 1.65,
+  "height": 1.4,
+  "colors": ["#e9e9e4", "#b3261e", "#2a5d8f", "#2f2f33", "#4a7c59", "#b8b8b8"],
+  "mass": 1.05,
+  "spawnWeight": 5
+}

@@ -1,0 +1,196 @@
+#speedometer-root {
+  position: fixed;
+  inset: 0;
+  z-index: 25;
+  pointer-events: none;
+}
+
+.speedo-card {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  width: 196px;
+  padding: 10px 10px 9px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgba(24, 15, 7, 0.9) 0%, rgba(12, 8, 4, 0.94) 100%);
+  border: 2px solid rgba(249, 200, 14, 0.72);
+  box-shadow:
+    0 10px 28px rgba(0, 0, 0, 0.62),
+    inset 0 1px 0 rgba(255, 232, 168, 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: #fff3c4;
+  font-family: "Rubik", system-ui, sans-serif;
+  text-shadow: none;
+  pointer-events: none;
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    right 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.16s ease,
+    transform 0.18s ease;
+}
+
+.speedo-card.hidden {
+  display: flex !important;
+  opacity: 0;
+  transform: translateY(18px);
+}
+
+body.phone-open .speedo-card {
+  right: 306px;
+}
+
+.speedo-dial-wrap {
+  position: relative;
+  width: 172px;
+  height: 124px;
+  margin: 0 auto;
+}
+
+.speedo-canvas {
+  display: block;
+  width: 172px;
+  height: 124px;
+}
+
+.speedo-digital-row {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 4px;
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 7px;
+}
+
+.speedo-kmh-box {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.speedo-kmh {
+  font-family: "Press Start 2P", monospace;
+  font-size: 16px;
+  line-height: 1;
+  color: #fff4cf;
+  letter-spacing: 0.5px;
+}
+
+.speedo-unit {
+  font-size: 9px;
+  font-weight: 700;
+  color: #d6b672;
+  letter-spacing: 0.4px;
+}
+
+.speedo-gear {
+  min-width: 24px;
+  padding: 3px 5px;
+  border-radius: 5px;
+  background: rgba(249, 200, 14, 0.16);
+  border: 1px solid #f9c80e;
+  color: #ffe484;
+  font-family: "Press Start 2P", monospace;
+  font-size: 10px;
+  text-align: center;
+  line-height: 1.1;
+}
+
+.speedo-gear.reverse {
+  background: rgba(231, 76, 60, 0.24);
+  border-color: #ff6b5b;
+  color: #ffb3a7;
+}
+
+.speedo-gear.neutral {
+  background: rgba(180, 170, 150, 0.16);
+  border-color: rgba(255, 224, 168, 0.45);
+  color: #ffe2a8;
+}
+
+.speedo-leds {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+
+.speedo-led {
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: rgba(255, 232, 185, 0.35);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.speedo-led.on-brake {
+  background: rgba(249, 115, 22, 0.25);
+  border-color: #fb923c;
+  color: #fed7aa;
+  box-shadow: 0 0 8px rgba(249, 115, 22, 0.45);
+}
+
+.speedo-led.on-light {
+  background: rgba(249, 200, 14, 0.25);
+  border-color: #facc15;
+  color: #fef08a;
+  box-shadow: 0 0 8px rgba(250, 204, 21, 0.45);
+}
+
+.speedo-led.on-warn {
+  background: rgba(245, 158, 11, 0.26);
+  border-color: #f59e0b;
+  color: #fde68a;
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.45);
+}
+
+.speedo-led.on-crit {
+  background: rgba(220, 38, 38, 0.32);
+  border-color: #ef4444;
+  color: #fecaca;
+  box-shadow: 0 0 10px rgba(239, 68, 68, 0.55);
+}
+
+.speedo-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+}
+
+.speedo-name {
+  color: #ffe2a8;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.speedo-hp-pct {
+  color: #c8f7c5;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.speedo-hp-track {
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.62);
+  border: 1px solid rgba(255, 224, 168, 0.2);
+  overflow: hidden;
+}
+
+.speedo-hp-fill {
+  height: 100%;
+  width: 100%;
+  background: #2ecc71;
+  transition: width 0.12s linear, background-color 0.2s ease;
+}

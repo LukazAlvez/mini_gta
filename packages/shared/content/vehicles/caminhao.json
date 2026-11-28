@@ -1,0 +1,23 @@
+{
+  "id": "caminhao",
+  "name": "Caminhão Baú",
+  "description": "Pesadão de carga do Setor Industrial: empurra qualquer carro da frente.",
+  "model": "caminhao",
+  "kind": "car",
+  "maxSpeed": 14.5,
+  "reverseSpeed": 4,
+  "accel": 5.5,
+  "brake": 14,
+  "turnRate": 2.0,
+  "grip": 5.8,
+  "handbrakeGrip": 1.3,
+  "hp": 360,
+  "seats": 2,
+  "length": 5.8,
+  "width": 2.15,
+  "height": 2.65,
+  "colors": ["#e8e6df", "#2e5c9a", "#b5402e", "#d49b2a"],
+  "mass": 2.8,
+  "spawnWeight": 2,
+  "hornPitch": 0.55
+}

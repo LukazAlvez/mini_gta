@@ -1,0 +1,20 @@
+{
+  "id": "pistola9mm",
+  "name": "Pistola 9mm",
+  "description": "Semiautomática tática de 15 tiros: recarga rápida e boa precisão para trocas médias.",
+  "kind": "gun",
+  "price": 180,
+  "damage": 22,
+  "fireRate": 5.2,
+  "range": 25,
+  "spread": 0.045,
+  "pellets": 1,
+  "magazine": 15,
+  "reloadTime": 1.15,
+  "automatic": false,
+  "tracerColor": "#fff0b3",
+  "sprite": "/sprites/weapons/pistola9mm.png",
+  "spriteScale": 0.34,
+  "twoHanded": false,
+  "grip": [-0.28, -0.24]
+}

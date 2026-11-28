@@ -1,0 +1,74 @@
+============================================================
+  CAPIM DOURADO — MAPA DE SONS CUSTOMIZADOS (PASTA sons/)
+============================================================
+
+Coloque arquivos de áudio dentro desta pasta ("sons") para substituir
+os efeitos sonoros originais do jogo!
+
+Formatos aceitos:
+  .wav  .mp3  .ogg  .m4a  .aac  .flac  .opus  .webm
+
+COMO USAR (JEITO FÁCIL):
+  Basta colocar o arquivo com o nome exato da chave abaixo.
+  Exemplo: tiro_ak47.wav   ou   explosao.mp3   ou   buzina.wav
+
+------------------------------------------------------------
+MAPA DE CHAVES DE SOM DISPONÍVEIS:
+------------------------------------------------------------
+
+[TIROS DE ARMAS]
+  tiro                 -> Substitui TODOS os tiros (se não houver específico)
+  tiro_revolver38      -> Revólver .38
+  tiro_pistola9mm      -> Pistola 9mm
+  tiro_garrucha        -> Garrucha
+  tiro_submetralhadora -> Submetralhadora (SMG)
+  tiro_cartucheira     -> Cartucheira / Escopeta
+  tiro_ak47            -> Fuzil AK-47
+  tiro_carabina        -> Carabina M4 / SCAR
+  tiro_metralhadora    -> Metralhadora Pesada
+  tiro_sniper          -> Rifle Sniper
+  tiro_rpg             -> Lança-foguetes RPG-7
+  tiro_motosserra      -> Motosserra
+  tiro_molotov         -> Arremesso de Molotov
+
+[COMBATE E IMPACTOS]
+  golpe_branca         -> Faca, Facão, Katana, Taco, Soco
+  molotov_explosao     -> Garrafa quebrando e fogo do Molotov
+  impacto_sangue       -> Tiro acertando personagem
+  impacto_metal        -> Ricochete em carro / metal
+  impacto_parede       -> Tiro acertando parede / chão
+  explosao             -> Explosão de carro / RPG
+
+[VEÍCULOS E CIDADE]
+  buzina               -> Buzina dos carros (jogador e tráfego)
+  batida               -> Colisão de carros
+  quebra_hidrante      -> Hidrante quebrando
+  quebra_prop          -> Lixeira / placa / poste quebrando
+  entrar_veiculo       -> Entrar / sair de veículo
+
+[OFICINA E CLIMA]
+  portao_oficina       -> Porta de enrolar da oficina
+  chave_mecanica       -> Chave pneumática na tunagem
+  pintura_spray        -> Pistola de pintura
+  trovao               -> Trovão de tempestade
+
+[INTERFACE E MISSÕES]
+  celular_beep         -> Clique no celular
+  dinheiro             -> Compra / venda / recompensa
+  ping_mapa            -> Marcação no mapa
+  missao_inicio        -> Início de missão
+  missao_vitoria       -> Missão concluída
+  missao_derrota       -> Missão falhou
+
+------------------------------------------------------------
+OPCIONAL — USANDO mapa.json:
+  Se preferir manter os nomes originais dos seus arquivos, crie um
+  arquivo "mapa.json" aqui dentro assim:
+  {
+    "tiro_ak47": "meu_som_ak.mp3",
+    "explosao": "boom_forte.wav"
+  }
+
+Colocou sons novos com o jogo aberto?
+  Abra o Celular [P] -> Ajustes -> "Atualizar Pasta sons/"
+  (não precisa reiniciar o jogo!).

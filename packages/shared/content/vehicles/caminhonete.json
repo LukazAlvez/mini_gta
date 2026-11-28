@@ -1,0 +1,23 @@
+{
+  "id": "caminhonete",
+  "name": "Caminhonete F-1000",
+  "description": "Picape forte e estável; leva 2 na cabine e 2 amigos na caçamba.",
+  "model": "caminhonete",
+  "kind": "car",
+  "maxSpeed": 21,
+  "reverseSpeed": 6,
+  "accel": 10,
+  "brake": 19,
+  "turnRate": 2.5,
+  "grip": 6.4,
+  "handbrakeGrip": 1.15,
+  "hp": 250,
+  "seats": 4,
+  "length": 4.6,
+  "width": 1.85,
+  "height": 1.7,
+  "colors": ["#7f1d1d", "#1e3a5f", "#2f4f3e", "#d6cfc2", "#26282c"],
+  "mass": 1.65,
+  "spawnWeight": 3,
+  "hornPitch": 0.78
+}

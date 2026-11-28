@@ -1,0 +1,23 @@
+{
+  "image": "/sprites/player_armless.png",
+  "cols": 6,
+  "rows": 4,
+  "frameWidth": 64,
+  "frameHeight": 64,
+  "worldWidth": 1.85,
+  "worldHeight": 1.85,
+  "directions": {
+    "south": 0,
+    "north": 1,
+    "east": 2,
+    "west": 3
+  },
+  "animations": {
+    "idle": [1],
+    "walk": [0, 1, 2, 1],
+    "run": [3, 4],
+    "moto": [5],
+    "walkFps": 8,
+    "runFps": 11
+  }
+}

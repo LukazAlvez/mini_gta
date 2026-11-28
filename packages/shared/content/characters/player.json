@@ -1,0 +1,11 @@
+{
+  "id": "player",
+  "name": "Jogador",
+  "speed": 5.2,
+  "sprintSpeed": 8.2,
+  "hp": 100,
+  "radius": 0.4,
+  "startWeapons": ["revolver38", "garrucha", "cartucheira"],
+  "spriteSheet": "/sprites/player.json",
+  "armlessSpriteSheet": "/sprites/player_armless.json"
+}

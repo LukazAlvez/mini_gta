@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Capim Dourado — Palmas, TO</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Rubik:wght@400;700;900&display=swap" rel="stylesheet" />
+  </head>
+  <body>
+    <canvas id="game"></canvas>
+
+    <!-- Tela inicial -->
+    <div id="menu">
+      <div class="menu-box">
+        <div class="menu-left">
+          <h1>CAPIM<br /><span>DOURADO</span></h1>
+          <p class="subtitle">Palmas, Municípios, Vilas &amp; Rodovias · Coop LAN até 4 jogadores</p>
+          <label>Seu nome<input id="name" maxlength="16" placeholder="Ex.: Tonhão" /></label>
+          <button id="play">ENTRAR NO ESTADO</button>
+          <p id="menu-error"></p>
+          <div class="controls">
+            <div><b>WASD</b> mover · <b>Shift</b> correr</div>
+            <div><b>Botão dir.</b> mirar · <b>Esq.</b> atirar</div>
+            <div><b>F</b> entrar / sair · <b>H</b> buzina / sirene</div>
+            <div><b>G</b> rádio · <b>Espaço</b> freio de mão</div>
+            <div><b>E</b> lojas / oficina / roupas</div>
+            <div><b>C</b> chat rápido · <b>Z / Meio</b> ping LAN</div>
+            <div><b>R</b> recarregar · <b>0/Q</b> guardar</div>
+            <div><b>1-7 / Roda</b> trocar armas</div>
+            <div><b>P</b> celular · <b>M</b> mapa</div>
+            <div><b>Tab</b> jogadores · <b>T</b> chat</div>
+          </div>
+        </div>
+        <div class="menu-right">
+          <div id="menu-customizer"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- HUD -->
+    <div id="hud" class="hidden">
+      <div id="location">
+        <div id="loc-name">—</div>
+        <div class="loc-city">Palmas · TO</div>
+        <div class="loc-meta"><div id="clock">10:00 · Manhã</div><span id="weather-badge">☀️ Ensolarado</span></div>
+      </div>
+      <div id="status">
+        <div id="wanted-stars" class="hidden"></div>
+        <div id="money">R$ 0</div>
+        <div class="bar"><div id="hp-bar"></div></div>
+        <div id="armor-bar-wrap" class="bar armor hidden"><div id="armor-bar"></div></div>
+        <div id="weapon"><span id="weapon-name">—</span><span id="ammo">0/0</span></div>
+        <div id="vehicle-info"></div>
+      </div>
+      <div id="mission" class="hidden">
+        <div id="mission-title"></div>
+        <div id="mission-text"></div>
+        <div id="mission-timer"></div>
+      </div>
+      <div id="killfeed"></div>
+      <div id="toasts"></div>
+      <div id="big-toast"></div>
+      <div id="district-banner">
+        <div id="district-banner-name"></div>
+        <div id="district-banner-sub"></div>
+      </div>
+      <div id="radio-banner">
+        <div id="radio-banner-station"></div>
+        <div id="radio-banner-sub"></div>
+      </div>
+      <div id="hint"></div>
+      <div id="players"></div>
+      <div id="scoreboard" class="hidden"></div>
+      <div id="chat"><div id="chat-log"></div><input id="chat-input" maxlength="120" class="hidden" placeholder="Mensagem... (Enter envia)" /></div>
+      <canvas id="minimap" width="180" height="180"></canvas>
+      <button id="phone-btn" type="button">📱 (P)</button>
+      <div id="marker-arrow"></div>
+      <div id="marker-label"></div>
+      <div id="death" class="hidden"><div class="death-title">VOCÊ SE LASCOU</div><div id="death-timer"></div></div>
+      <div id="phone-root"></div>
+      <div id="fullmap-root"></div>
+      <div id="wardrobe-root"></div>
+      <div id="shop-root"></div>
+      <div id="tuning-root"></div>
+      <div id="quickchat-root"></div>
+      <div id="builder-root"></div>
+      <div id="dialogue-root"></div>
+      <div id="speedometer-root"></div>
+      <div id="crosshair"></div>
+      <div id="net-status"></div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,23 @@
+{
+  "id": "lancha",
+  "name": "Lancha da Orla",
+  "description": "Embarcação veloz para navegar pelo oceano ao redor de toda a ilha.",
+  "model": "lancha",
+  "kind": "boat",
+  "maxSpeed": 23,
+  "reverseSpeed": 5,
+  "accel": 10.5,
+  "brake": 8,
+  "turnRate": 2.6,
+  "grip": 2.2,
+  "handbrakeGrip": 1.0,
+  "hp": 180,
+  "seats": 4,
+  "length": 4.5,
+  "width": 1.8,
+  "height": 1.15,
+  "colors": ["#f7f9fc", "#d93829", "#1d6fa5", "#f2c12e"],
+  "mass": 1.2,
+  "spawnWeight": 0,
+  "hornPitch": 0.65
+}

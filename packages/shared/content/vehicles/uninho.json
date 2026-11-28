@@ -1,0 +1,22 @@
+{
+  "id": "uninho",
+  "name": "Uninho Mille",
+  "description": "Quadradinho, econômico e indestrutível. Às vezes vem com escada no teto.",
+  "model": "uno",
+  "kind": "car",
+  "maxSpeed": 19,
+  "reverseSpeed": 6,
+  "accel": 9.5,
+  "brake": 20,
+  "turnRate": 2.8,
+  "grip": 7,
+  "handbrakeGrip": 1.2,
+  "hp": 170,
+  "seats": 4,
+  "length": 3.7,
+  "width": 1.6,
+  "height": 1.45,
+  "colors": ["#f0eee8", "#c0392b", "#9aa3a8", "#2e5c9a", "#1f1f22", "#e3b23c"],
+  "mass": 1,
+  "spawnWeight": 5
+}

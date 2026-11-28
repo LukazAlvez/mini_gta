@@ -1,0 +1,22 @@
+{
+  "id": "carabina",
+  "name": "Carabina Tática M4",
+  "description": "Fuzil tático moderno com alta cadência e ótima precisão em movimento.",
+  "kind": "gun",
+  "price": 620,
+  "damage": 23,
+  "fireRate": 9.8,
+  "range": 36,
+  "spread": 0.045,
+  "pellets": 1,
+  "magazine": 32,
+  "reloadTime": 1.45,
+  "automatic": true,
+  "tracerColor": "#fef08a",
+  "vehicleDamageMul": 1.1,
+  "sprite": "/sprites/weapons/carabina.png",
+  "spriteScale": 0.36,
+  "twoHanded": true,
+  "grip": [-0.24, -0.20],
+  "foregrip": [0.14, -0.10]
+}

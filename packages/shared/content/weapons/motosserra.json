@@ -1,0 +1,23 @@
+{
+  "id": "motosserra",
+  "name": "Motosserra",
+  "description": "Serra motorizada contínua: tritura inimigos e veículos de perto.",
+  "kind": "melee",
+  "price": 420,
+  "damage": 24,
+  "fireRate": 8.5,
+  "range": 2.6,
+  "spread": 0.85,
+  "pellets": 1,
+  "magazine": 1,
+  "reloadTime": 0.1,
+  "automatic": true,
+  "tracerColor": "#f97316",
+  "vehicleDamageMul": 1.8,
+  "meleeStyle": "chainsaw",
+  "sprite": "/sprites/weapons/motosserra.png",
+  "spriteScale": 0.36,
+  "twoHanded": true,
+  "grip": [-0.30, -0.15],
+  "foregrip": [-0.14, 0.28]
+}

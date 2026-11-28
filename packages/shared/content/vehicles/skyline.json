@@ -1,0 +1,23 @@
+{
+  "id": "skyline",
+  "name": "Nismo GT-R Turbo",
+  "description": "Cupê esportivo JDM de tração integral. Feito sob medida para bodykit widebody, intercooler exposto, asa de carbono e neon.",
+  "model": "skyline",
+  "kind": "car",
+  "maxSpeed": 28.8,
+  "reverseSpeed": 7.5,
+  "accel": 14.8,
+  "brake": 26,
+  "turnRate": 2.75,
+  "grip": 7.6,
+  "handbrakeGrip": 1.05,
+  "hp": 200,
+  "seats": 2,
+  "length": 4.38,
+  "width": 1.78,
+  "height": 1.32,
+  "colors": ["#1d4ed8", "#f8fafc", "#111827", "#dc2626", "#7c3aed", "#eab308"],
+  "mass": 1.25,
+  "spawnWeight": 1,
+  "hornPitch": 1.15
+}

@@ -1,0 +1,23 @@
+{
+  "id": "empilhadeira",
+  "name": "Empilhadeira Industrial",
+  "description": "Manobra traseira ágil. Pressione E para pegar/soltar cargas ou carros leves e R / Q para erguer/baixar os garfos.",
+  "model": "empilhadeira",
+  "kind": "car",
+  "maxSpeed": 12.5,
+  "reverseSpeed": 9.0,
+  "accel": 10.5,
+  "brake": 22,
+  "turnRate": 3.1,
+  "grip": 9.2,
+  "handbrakeGrip": 3.5,
+  "hp": 240,
+  "seats": 1,
+  "length": 2.85,
+  "width": 1.45,
+  "height": 2.15,
+  "colors": ["#f59e0b", "#ef4444", "#eab308", "#0284c7"],
+  "mass": 1.8,
+  "spawnWeight": 1,
+  "hornPitch": 1.35
+}

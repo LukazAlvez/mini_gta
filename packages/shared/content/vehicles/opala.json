@@ -1,0 +1,23 @@
+{
+  "id": "opala",
+  "name": "Opala Diplomata 4.1",
+  "description": "Cupê muscle nacional de 6 cilindros. Capô comprido, ronco grave e presença absurda com blower V8 e rodas cromadas.",
+  "model": "opala",
+  "kind": "car",
+  "maxSpeed": 26.2,
+  "reverseSpeed": 6.8,
+  "accel": 13.2,
+  "brake": 22,
+  "turnRate": 2.55,
+  "grip": 6.4,
+  "handbrakeGrip": 0.98,
+  "hp": 215,
+  "seats": 4,
+  "length": 4.58,
+  "width": 1.78,
+  "height": 1.38,
+  "colors": ["#1e1b18", "#7f1d1d", "#1e3a8a", "#374151", "#b45309", "#e5e7eb"],
+  "mass": 1.38,
+  "spawnWeight": 2,
+  "hornPitch": 0.84
+}

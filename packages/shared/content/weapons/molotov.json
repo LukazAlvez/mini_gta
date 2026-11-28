@@ -1,0 +1,19 @@
+{
+  "id": "molotov",
+  "name": "Coquetel Molotov",
+  "description": "Garrafa incendiária lançável que cria uma área de fogo contínuo no chão.",
+  "kind": "molotov",
+  "price": 140,
+  "damage": 18,
+  "fireRate": 0.8,
+  "range": 14,
+  "spread": 0.04,
+  "pellets": 1,
+  "magazine": 3,
+  "reloadTime": 1.4,
+  "automatic": false,
+  "tracerColor": "#ff6b1a",
+  "sprite": "/sprites/weapons/molotov.png",
+  "spriteScale": 0.36,
+  "twoHanded": false
+}

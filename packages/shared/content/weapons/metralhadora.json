@@ -1,0 +1,22 @@
+{
+  "id": "metralhadora",
+  "name": "Metralhadora LMG",
+  "description": "Metralhadora pesada com caixa de 80 tiros para supressão contínua.",
+  "kind": "gun",
+  "price": 880,
+  "damage": 21,
+  "fireRate": 12.0,
+  "range": 34,
+  "spread": 0.11,
+  "pellets": 1,
+  "magazine": 80,
+  "reloadTime": 2.6,
+  "automatic": true,
+  "tracerColor": "#fde047",
+  "vehicleDamageMul": 1.35,
+  "sprite": "/sprites/weapons/metralhadora.png",
+  "spriteScale": 0.38,
+  "twoHanded": true,
+  "grip": [-0.24, -0.18],
+  "foregrip": [0.18, -0.12]
+}

@@ -1,0 +1,23 @@
+{
+  "id": "kombi",
+  "name": "Kombi Clássica",
+  "description": "Perua raiz da feira e do transporte alternativo. Leva até 6 pessoas.",
+  "model": "kombi",
+  "kind": "car",
+  "maxSpeed": 16.5,
+  "reverseSpeed": 5,
+  "accel": 7.5,
+  "brake": 16,
+  "turnRate": 2.55,
+  "grip": 6.2,
+  "handbrakeGrip": 1.2,
+  "hp": 210,
+  "seats": 6,
+  "length": 4.3,
+  "width": 1.75,
+  "height": 1.9,
+  "colors": ["#2a6f97", "#c0392b", "#4a7c59", "#e3b23c", "#d97736"],
+  "mass": 1.4,
+  "spawnWeight": 3,
+  "hornPitch": 0.9
+}

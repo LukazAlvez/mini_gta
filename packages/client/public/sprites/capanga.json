@@ -1,0 +1,20 @@
+{
+  "image": "/sprites/capanga.png",
+  "cols": 3,
+  "rows": 4,
+  "frameWidth": 64,
+  "frameHeight": 64,
+  "worldWidth": 1.85,
+  "worldHeight": 1.85,
+  "directions": {
+    "south": 0,
+    "north": 1,
+    "east": 2,
+    "west": 3
+  },
+  "animations": {
+    "idle": [1],
+    "walk": [0, 1, 2, 1],
+    "walkFps": 8
+  }
+}

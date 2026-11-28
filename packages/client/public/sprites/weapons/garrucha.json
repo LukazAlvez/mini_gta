@@ -1,0 +1,19 @@
+{
+  "image": "/sprites/weapons/garrucha.png",
+  "cols": 1,
+  "rows": 4,
+  "frameWidth": 64,
+  "frameHeight": 64,
+  "worldWidth": 1.85,
+  "worldHeight": 1.85,
+  "directions": {
+    "south": 0,
+    "north": 1,
+    "east": 2,
+    "west": 3
+  },
+  "animations": {
+    "idle": [0],
+    "walk": [0]
+  }
+}

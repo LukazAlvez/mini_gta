@@ -1,0 +1,23 @@
+{
+  "id": "carreta",
+  "name": "Carreta Rodoviária",
+  "description": "Cavalo mecânico 3 eixos com semirreboque baú articulado e porta-malas gigante (36 slots).",
+  "model": "carreta",
+  "kind": "car",
+  "maxSpeed": 17.5,
+  "reverseSpeed": 4.5,
+  "accel": 5.5,
+  "brake": 14,
+  "turnRate": 1.55,
+  "grip": 5.4,
+  "handbrakeGrip": 1.9,
+  "hp": 520,
+  "seats": 2,
+  "length": 4.9,
+  "width": 2.35,
+  "height": 2.95,
+  "colors": ["#b91c1c", "#1d4ed8", "#f8fafc", "#15803d", "#f59e0b"],
+  "mass": 4.2,
+  "spawnWeight": 1,
+  "hornPitch": 0.52
+}

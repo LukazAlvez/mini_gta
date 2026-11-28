@@ -1,0 +1,22 @@
+{
+  "id": "sniper",
+  "name": "Rifle Sniper",
+  "description": "Fuzil de precisão com luneta: alcance extremo e dano altíssimo por disparo.",
+  "kind": "gun",
+  "price": 760,
+  "damage": 92,
+  "fireRate": 0.85,
+  "range": 55,
+  "spread": 0.008,
+  "pellets": 1,
+  "magazine": 5,
+  "reloadTime": 2.1,
+  "automatic": false,
+  "tracerColor": "#bae6fd",
+  "vehicleDamageMul": 1.4,
+  "sprite": "/sprites/weapons/sniper.png",
+  "spriteScale": 0.36,
+  "twoHanded": true,
+  "grip": [-0.28, -0.20],
+  "foregrip": [0.10, -0.10]
+}

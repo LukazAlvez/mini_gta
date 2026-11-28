@@ -1,0 +1,21 @@
+{
+  "id": "facao",
+  "name": "Facão do Cerrado",
+  "description": "Lâmina afiada para combate corpo a corpo em curto alcance. Nunca fica sem munição.",
+  "kind": "melee",
+  "price": 80,
+  "damage": 45,
+  "fireRate": 2.2,
+  "range": 2.7,
+  "spread": 0.9,
+  "pellets": 1,
+  "magazine": 1,
+  "reloadTime": 0.1,
+  "automatic": false,
+  "tracerColor": "#e2e8f0",
+  "meleeStyle": "slash",
+  "sprite": "/sprites/weapons/facao.png",
+  "spriteScale": 0.32,
+  "twoHanded": false,
+  "grip": [-0.34, 0.0]
+}

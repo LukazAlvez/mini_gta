@@ -1,0 +1,22 @@
+{
+  "id": "ak47",
+  "name": "Fuzil AK-47",
+  "description": "Fuzil de assalto clássico de alto impacto e rajada pesada.",
+  "kind": "gun",
+  "price": 520,
+  "damage": 26,
+  "fireRate": 8.2,
+  "range": 34,
+  "spread": 0.075,
+  "pellets": 1,
+  "magazine": 30,
+  "reloadTime": 1.65,
+  "automatic": true,
+  "tracerColor": "#ffcf70",
+  "vehicleDamageMul": 1.15,
+  "sprite": "/sprites/weapons/ak47.png",
+  "spriteScale": 0.36,
+  "twoHanded": true,
+  "grip": [-0.22, -0.20],
+  "foregrip": [0.14, -0.10]
+}

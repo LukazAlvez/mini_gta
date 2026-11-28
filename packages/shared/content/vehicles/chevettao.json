@@ -1,0 +1,23 @@
+{
+  "id": "chevettao",
+  "name": "Chevettão Tubarão",
+  "description": "Clássico tração traseira dos anos 80. Leve, nervoso de traseira e o queridinho das oficinas para turbinar e rebaixar.",
+  "model": "chevette",
+  "kind": "car",
+  "maxSpeed": 24.5,
+  "reverseSpeed": 6.5,
+  "accel": 12.2,
+  "brake": 21,
+  "turnRate": 2.85,
+  "grip": 6.1,
+  "handbrakeGrip": 0.92,
+  "hp": 170,
+  "seats": 4,
+  "length": 4.12,
+  "width": 1.66,
+  "height": 1.34,
+  "colors": ["#d97706", "#dc2626", "#2563eb", "#16a34a", "#facc15", "#1f2937"],
+  "mass": 1.02,
+  "spawnWeight": 3,
+  "hornPitch": 1.08
+}

@@ -1,0 +1,17 @@
+============================================================
+  CAPIM DOURADO — RÁDIO PESSOAL (PENDRIVE MP3)
+============================================================
+
+Coloque suas músicas dentro desta pasta ("musicas") — inclusive em subpastas, se quiser!
+
+Formatos aceitos:
+  .mp3  .ogg  .wav  .m4a  .flac  .aac  .opus  .webm
+
+Como ouvir no jogo:
+  1. Entre em qualquer carro, moto, caminhão ou barco.
+  2. Aperte a tecla [G] até sintonizar a estação "Pendrive MP3".
+  3. Aperte a tecla [N] dentro do veículo para pular para a próxima música.
+
+Colocou músicas novas com o jogo já aberto?
+  - Basta entrar em um veículo ou abrir o Celular [P] -> Ajustes ->
+    clicar em "Atualizar Pasta musicas/" (não precisa reiniciar o jogo!).

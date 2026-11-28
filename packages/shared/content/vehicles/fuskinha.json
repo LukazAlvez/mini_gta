@@ -1,0 +1,22 @@
+{
+  "id": "fuskinha",
+  "name": "Fuskinha 1300",
+  "description": "Motor atrás, traseira solta e lata grossa. Lento, mas aguenta pancada.",
+  "model": "fusca",
+  "kind": "car",
+  "maxSpeed": 16,
+  "reverseSpeed": 5,
+  "accel": 7,
+  "brake": 16,
+  "turnRate": 2.9,
+  "grip": 4.8,
+  "handbrakeGrip": 0.9,
+  "hp": 220,
+  "seats": 4,
+  "length": 4.0,
+  "width": 1.55,
+  "height": 1.5,
+  "colors": ["#3b6ea5", "#e8d9b0", "#c0392b", "#6b8e23", "#f2f2ec", "#f1c40f"],
+  "mass": 0.9,
+  "spawnWeight": 3
+}

@@ -1,0 +1,21 @@
+{
+  "id": "submetralhadora",
+  "name": "Submetralhadora MP-Cerrado",
+  "description": "Rajada automática de 30 tiros — ideal para drive-by e perseguições intensas.",
+  "kind": "gun",
+  "price": 320,
+  "damage": 15,
+  "fireRate": 10.5,
+  "range": 22,
+  "spread": 0.095,
+  "pellets": 1,
+  "magazine": 30,
+  "reloadTime": 1.5,
+  "automatic": true,
+  "tracerColor": "#ffd27a",
+  "sprite": "/sprites/weapons/submetralhadora.png",
+  "spriteScale": 0.38,
+  "twoHanded": true,
+  "grip": [-0.28, -0.22],
+  "foregrip": [0.16, -0.18]
+}

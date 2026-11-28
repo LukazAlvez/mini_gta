@@ -1,0 +1,21 @@
+{
+  "id": "silenciada",
+  "name": "Pistola Silenciada",
+  "description": "Pistola tática com supressor integrado: disparo discreto e precisão cirúrgica.",
+  "kind": "gun",
+  "ammoGroup": "pistol",
+  "price": 260,
+  "damage": 24,
+  "fireRate": 5.8,
+  "range": 28,
+  "spread": 0.02,
+  "pellets": 1,
+  "magazine": 15,
+  "reloadTime": 1.1,
+  "automatic": false,
+  "tracerColor": "#e2e8f0",
+  "sprite": "/sprites/weapons/silenciada.png",
+  "spriteScale": 0.33,
+  "twoHanded": false,
+  "grip": [-0.34, -0.22]
+}

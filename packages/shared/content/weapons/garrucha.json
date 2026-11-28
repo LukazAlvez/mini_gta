@@ -1,0 +1,18 @@
+{
+  "id": "garrucha",
+  "name": "Garrucha de Dois Canos",
+  "description": "Arma de fazenda: dois tiros fortes em sequência rápida e recarga demorada.",
+  "damage": 36,
+  "fireRate": 5,
+  "range": 15,
+  "spread": 0.07,
+  "pellets": 1,
+  "magazine": 2,
+  "reloadTime": 2.0,
+  "automatic": false,
+  "tracerColor": "#ffd27a",
+  "sprite": "/sprites/weapons/garrucha.png",
+  "spriteScale": 0.30,
+  "twoHanded": false,
+  "grip": [-0.28, -0.20]
+}

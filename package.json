@@ -1,0 +1,23 @@
+{
+  "name": "cerrado-city",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Jogo 2.5D (HD-2D) estilo GTA ambientado em Palmas/Tocantins, coop LAN até 4 jogadores",
+  "workspaces": [
+    "packages/shared",
+    "packages/server",
+    "packages/client"
+  ],
+  "scripts": {
+    "dev": "concurrently -k -n server,client -c yellow,cyan \"npm run dev -w @cc/server\" \"npm run dev -w @cc/client\"",
+    "build": "npm run build -w @cc/client",
+    "build:exe": "node scripts/build-exe.mjs",
+    "host": "npm run build && npm run start -w @cc/server",
+    "start": "npm run start -w @cc/server",
+    "typecheck": "tsc -p packages/shared && tsc -p packages/server && tsc -p packages/client"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0",
+    "typescript": "^5.6.3"
+  }
+}
