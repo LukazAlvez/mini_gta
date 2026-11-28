@@ -645,6 +645,11 @@ function sendJson(res: http.ServerResponse, status: number, body: unknown) {
   res.end(JSON.stringify(body));
 }
 
+function isLoopbackReq(req: http.IncomingMessage): boolean {
+  const addr = req.socket.remoteAddress ?? "";
+  return addr === "127.0.0.1" || addr === "::1" || addr === "::ffff:127.0.0.1";
+}
+
 function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
@@ -685,6 +690,7 @@ export async function startServer(opts: StartServerOptions) {
   const primarySoundDir = ensurePrimarySoundDir(opts.diskOverrideDir);
   const primaryAmbienceDir = ensurePrimaryAmbienceDir(opts.diskOverrideDir);
   const primaryTextureDir = ensurePrimaryTextureDir(opts.diskOverrideDir);
+  const saveFilePath = path.join(opts.diskOverrideDir ?? process.cwd(), "save.json");
 
   let steamBridge: SteamBridge | null = null;
   const room = new GameRoom(seed, {
@@ -740,6 +746,65 @@ export async function startServer(opts: StartServerOptions) {
         steam: steamStatus,
       });
       return;
+    }
+    if (rel === "api/save") {
+      const local = isLoopbackReq(req);
+      if (req.method === "GET") {
+        if (!local) {
+          sendJson(res, 200, { profile: null, local: false });
+          return;
+        }
+        try {
+          if (fs.existsSync(saveFilePath)) {
+            const raw = fs.readFileSync(saveFilePath, "utf-8");
+            const profile = JSON.parse(raw);
+            sendJson(res, 200, { profile, local: true });
+            return;
+          }
+        } catch {
+          // ignora save corrompido
+        }
+        sendJson(res, 200, { profile: null, local: true });
+        return;
+      }
+      if (req.method === "POST") {
+        if (!local) {
+          sendJson(res, 200, { ok: false });
+          return;
+        }
+        try {
+          const body = await readJsonBody(req);
+          if (body.clear === true) {
+            fs.rmSync(saveFilePath, { force: true });
+            sendJson(res, 200, { ok: true, cleared: true });
+            return;
+          }
+          if (body.profile && typeof body.profile === "object") {
+            const tmpPath = `${saveFilePath}.tmp`;
+            fs.writeFileSync(tmpPath, JSON.stringify(body.profile, null, 2), "utf-8");
+            fs.renameSync(tmpPath, saveFilePath);
+            sendJson(res, 200, { ok: true });
+            return;
+          }
+          sendJson(res, 400, { ok: false, error: "Payload de save inválido." });
+        } catch (err) {
+          sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : String(err) });
+        }
+        return;
+      }
+      if (req.method === "DELETE") {
+        if (!local) {
+          sendJson(res, 200, { ok: false });
+          return;
+        }
+        try {
+          fs.rmSync(saveFilePath, { force: true });
+        } catch {
+          // ignora
+        }
+        sendJson(res, 200, { ok: true });
+        return;
+      }
     }
     if (rel === "api/steam/status" && req.method === "GET") {
       sendJson(res, 200, steamBridge!.getStatus());

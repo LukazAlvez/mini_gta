@@ -4,6 +4,9 @@ import sea from "node:sea";
 import { DEFAULT_PORT } from "@cc/shared";
 import { startServer } from "./app";
 
+process.on("uncaughtException", (err) => console.error("[uncaughtException]", err));
+process.on("unhandledRejection", (err) => console.error("[unhandledRejection]", err));
+
 function numArg(prefix: string): number | undefined {
   const hit = process.argv.find((a) => a.startsWith(prefix));
   if (!hit) return undefined;

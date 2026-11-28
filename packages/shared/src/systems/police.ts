@@ -6,7 +6,7 @@ import type { GamePlugin } from "../game";
 import { clamp, wrapAngle } from "../math";
 import { raycastMap, resolveCircleVsMap } from "../physics/collision";
 import { getAllServicePoints } from "../world/cityGen";
-import { computeLeadAim, steerFootAroundObstacles, steerVehiclePursuit } from "./aiHelpers";
+import { computeLeadAim, isInAnyPlayerView, steerFootAroundObstacles, steerVehiclePursuit } from "./aiHelpers";
 import { exitVehicle } from "./character";
 
 export const POLICE_APPEARANCE: CharacterAppearance = {
@@ -281,6 +281,7 @@ export function createPoliceSystem(): System {
 }
 
 function spawnPoliceRoadblock(w: GameWorld, target: Entity, weapons: string[], wantedLevel: number): Entity[] {
+  const allPlayers = [...w.players()];
   const fwdX = Math.cos(target.t.rot);
   const fwdY = Math.sin(target.t.rot);
   let chosen: (typeof w.map.vehicleSpawns)[number] | null = null;
@@ -290,9 +291,10 @@ function spawnPoliceRoadblock(w: GameWorld, target: Entity, weapons: string[], w
     const dx = sp.x - target.t.x;
     const dy = sp.y - target.t.y;
     const d = Math.hypot(dx, dy);
-    if (d < 45 || d > 85) continue;
+    if (d < 92 || d > 165) continue;
     const dot = (dx / d) * fwdX + (dy / d) * fwdY;
     if (dot < 0.25) continue;
+    if (isInAnyPlayerView(w, allPlayers, sp.x, sp.y, "vehicle")) continue;
     let busy = false;
     for (const v of w.vehicles()) {
       if (Math.hypot(v.t.x - sp.x, v.t.y - sp.y) < 6) {
@@ -366,10 +368,11 @@ function updatePoliceHelicopter(
   if (maxWanted >= 5 && fiveStar) {
     setCalm(0);
     if (!heli) {
-      const ang = w.rng.next() * Math.PI * 2;
+      const aim = fiveStar.character?.aim ?? fiveStar.t.rot;
+      const ang = aim + Math.PI + (w.rng.next() - 0.5) * 1.1;
       heli = w.add({
         kind: "prop",
-        t: { x: fiveStar.t.x + Math.cos(ang) * 48, y: fiveStar.t.y + Math.sin(ang) * 48, rot: ang + Math.PI },
+        t: { x: fiveStar.t.x + Math.cos(ang) * 135, y: fiveStar.t.y + Math.sin(ang) * 135, rot: ang + Math.PI },
         vel: { x: 0, y: 0 },
         tags: { policeHeli: true, targetX: fiveStar.t.x, targetY: fiveStar.t.y, fireCd: 1.4 },
       });
@@ -499,13 +502,15 @@ function spawnPoliceSquad(
   crewCount: number,
   wantedLevel = 1,
 ): Entity[] {
+  const allPlayers = [...w.players()];
   const candidates = w.map.vehicleSpawns
     .map((sp) => ({ sp, d: Math.hypot(sp.x - target.t.x, sp.y - target.t.y) }))
-    .filter((it) => it.d >= 38 && it.d <= 95)
+    .filter((it) => it.d >= 68 && it.d <= 155)
     .sort((a, b) => a.d - b.d);
 
-  const pool = candidates.length > 0 ? candidates.slice(0, 12) : [];
+  const pool = candidates.length > 0 ? candidates.slice(0, 24) : [];
   let chosen: (typeof pool)[number]["sp"] | null = null;
+  let fallbackChosen: (typeof pool)[number]["sp"] | null = null;
   for (const item of pool) {
     let busy = false;
     for (const v of w.vehicles()) {
@@ -514,11 +519,16 @@ function spawnPoliceSquad(
         break;
       }
     }
-    if (!busy) {
+    if (busy) continue;
+    if (!isInAnyPlayerView(w, allPlayers, item.sp.x, item.sp.y, "vehicle")) {
       chosen = item.sp;
       break;
     }
+    if (!fallbackChosen && item.d >= 120) {
+      fallbackChosen = item.sp;
+    }
   }
+  chosen = chosen ?? fallbackChosen;
   if (!chosen) return [];
 
   const rotToTarget = Math.atan2(target.t.y - chosen.y, target.t.x - chosen.x);

@@ -86,6 +86,8 @@ export class Hud {
   private markerArrow = document.getElementById("marker-arrow")!;
   private markerLabel = document.getElementById("marker-label");
   private netStatus = document.getElementById("net-status")!;
+  private fpsCounter = document.getElementById("fps-counter");
+  private lastHudSlowUpdate = 0;
   private minimap = document.getElementById("minimap") as HTMLCanvasElement;
   private mctx = this.minimap.getContext("2d")!;
   private mapBase: HTMLCanvasElement;
@@ -610,15 +612,21 @@ export class Hud {
       }
     } else if (job) {
       this.missionBox.classList.remove("hidden");
-      this.missionTitle.textContent = `${job.icon} ${job.title} (${job.stopIndex + 1}/${job.totalStops})`;
-      this.missionText.textContent = `${job.stopLabel} · R$ ${job.earnedTotal}`;
-      if (job.timeLeft != null) {
-        const s = Math.ceil(job.timeLeft);
-        const m = Math.floor(s / 60);
-        const r = s % 60;
-        this.missionTimer.textContent = `${m}:${String(r).padStart(2, "0")}`;
-      } else {
+      if (job.phase === "pickup_vehicle") {
+        this.missionTitle.textContent = `${job.icon} ${job.title} · Pegar Veículo`;
+        this.missionText.textContent = job.stopLabel;
         this.missionTimer.textContent = "";
+      } else {
+        this.missionTitle.textContent = `${job.icon} ${job.title} (${job.stopIndex + 1}/${job.totalStops})`;
+        this.missionText.textContent = `${job.stopLabel} · R$ ${job.earnedTotal}`;
+        if (job.timeLeft != null) {
+          const s = Math.ceil(job.timeLeft);
+          const m = Math.floor(s / 60);
+          const r = s % 60;
+          this.missionTimer.textContent = `${m}:${String(r).padStart(2, "0")}`;
+        } else {
+          this.missionTimer.textContent = "";
+        }
       }
     } else {
       this.missionBox.classList.add("hidden");
@@ -739,7 +747,18 @@ export class Hud {
       this.scoreboard.classList.add("hidden");
     }
 
-    this.netStatus.textContent = `${players.length}/4 jogadores na LAN · ${Math.round(fps)} FPS`;
+    const nowMs = performance.now();
+    if (nowMs - this.lastHudSlowUpdate >= 220) {
+      this.lastHudSlowUpdate = nowMs;
+      const roundedFps = Math.max(1, Math.round(fps));
+      const frameMs = (1000 / roundedFps).toFixed(1);
+      if (this.fpsCounter) {
+        this.fpsCounter.textContent = `${roundedFps} FPS · ${frameMs}ms`;
+        this.fpsCounter.classList.toggle("fps-mid", roundedFps >= 30 && roundedFps < 50);
+        this.fpsCounter.classList.toggle("fps-low", roundedFps < 30);
+      }
+      this.netStatus.textContent = `${players.length}/4 jogadores na LAN · ${roundedFps} FPS`;
+    }
   }
 
   private esc(s: string): string {

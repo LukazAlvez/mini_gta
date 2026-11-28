@@ -42,7 +42,7 @@ import "./ui/speedometer.css";
 import { FullMap, type CoopPingMarker, type Waypoint } from "./ui/fullMap";
 import { Hud } from "./ui/hud";
 import { PhoneUI, type GameSettings } from "./ui/phone";
-import { clearAutosave, loadProfile, saveProfile } from "./ui/profile";
+import { clearAutosave, loadProfile, saveProfile, syncProfileFromServer } from "./ui/profile";
 import { QuickChatUI } from "./ui/quickChat";
 import { ShopModal, type ShopStateView } from "./ui/shops";
 import { TuningModal, type TuningViewState } from "./ui/tuningModal";
@@ -50,7 +50,7 @@ import { InventoryModal, type InventoryViewState } from "./ui/inventory";
 import { BuilderUI } from "./ui/builder";
 import "./ui/builder.css";
 import { DialogueModal } from "./ui/dialogue";
-import { Speedometer } from "./ui/speedometer";
+import { computeGear, getVehicleMaxGears, Speedometer } from "./ui/speedometer";
 
 const menuEl = document.getElementById("menu")!;
 const hudEl = document.getElementById("hud")!;
@@ -103,6 +103,7 @@ function readSavedGameSettings(): GameSettings {
     visualFilter: "default",
     cameraMode: "topdown",
     tpsSensitivity: 1,
+    engineVolume: 0.85,
   };
   try {
     const raw = localStorage.getItem(GAME_SETTINGS_KEY);
@@ -383,12 +384,14 @@ seedRandomBtn?.addEventListener("click", () => {
 
 const net = new NetClient();
 const sfx = new Sfx();
+sfx.setEngineVolume(readSavedGameSettings().engineVolume ?? 0.85);
 void sfx.loadCustomSounds();
 const content = createDefaultContent();
 const composer = new CharacterSpriteComposer();
 composer.preload(["/sprites/player.png", "/sprites/player_armless.png"]);
 
 const initialAppearance = loadSavedAppearance();
+void syncProfileFromServer();
 let introSeed = 0;
 let introMap: CityMap | null = null;
 let introRenderer: WorldRenderer | null = null;
@@ -525,11 +528,17 @@ const menuCustomizer = new CharacterCustomizer(
 let started = false;
 let stopLoop: (() => void) | null = null;
 
-function startConnection() {
-  if (started) return;
+async function startConnection() {
+  if (started || playBtn.disabled) return;
   sfx.unlock();
+  playBtn.disabled = true;
   const name = nameInput.value.trim() || "Candango";
   const appearance = menuCustomizer.getAppearance();
+  try {
+    await syncProfileFromServer();
+  } catch {
+    // ignora falha de rede e usa fallback local
+  }
   const savedProfile = loadProfile();
   const rawSeed = seedInput ? Math.floor(Number(seedInput.value)) : NaN;
   const isSteamClient = currentSteamStatus?.mode === "steam_client";
@@ -539,7 +548,6 @@ function startConnection() {
   localStorage.setItem("cc_name", name);
   saveAppearance(appearance);
   menuError.textContent = isSteamClient ? "Conectando ao Host via Steam..." : "Conectando ao servidor...";
-  playBtn.disabled = true;
 
   net.connect(
     name,
@@ -583,7 +591,7 @@ function startConnection() {
       onDisconnect() {
         stopLoop?.();
         stopLoop = null;
-        sfx.setEngine(false, 0, "car");
+        sfx.setEngine(false);
         sfx.setRain(0);
         sfx.setSkid(0);
         sfx.setSiren(false, 999);
@@ -601,11 +609,22 @@ function startConnection() {
     },
     {
       requestedSeed,
-      profile: {
-        money: savedProfile.money,
-        weapons: savedProfile.weapons,
-        armor: savedProfile.armor,
-      },
+      profile:
+        savedProfile.savedAt != null
+          ? {
+              hasSave: true,
+              money: savedProfile.money,
+              weapons: savedProfile.weapons,
+              armor: savedProfile.armor,
+              hp: savedProfile.hp,
+              bagId: savedProfile.bagId,
+              inventory: savedProfile.inventory,
+              weaponIdx: savedProfile.weaponIdx,
+              pos: savedProfile.pos,
+              ownedHouses: savedProfile.ownedHouses,
+              ownedVehicles: savedProfile.ownedVehicles,
+            }
+          : undefined,
     },
   );
 }
@@ -614,7 +633,7 @@ function reconnectGameSession() {
   net.disconnect();
   stopLoop?.();
   stopLoop = null;
-  sfx.setEngine(false, 0, "car");
+  sfx.setEngine(false);
   sfx.setRain(0);
   sfx.setSkid(0);
   sfx.setSiren(false, 999);
@@ -874,6 +893,9 @@ function bootGame(seed: number, prebuilt?: { map: CityMap; renderer: WorldRender
   let lastEntities: NetEntity[] = [];
   let lastMission: MissionState = { active: null, available: [], npcs: [] };
   let lastProperties: PropertyState = { ownedHouses: {}, ownedVehicles: {} };
+  let hasPropertiesSnap = false;
+  let autosaveDisabled = false;
+  let latestLocalEnt: NetEntity | undefined;
   let activeHouseOffer: BuyableHouse | null = null;
   let localInteriorId: string | null = null;
 
@@ -1240,6 +1262,12 @@ function bootGame(seed: number, prebuilt?: { map: CityMap; renderer: WorldRender
     isMuted: () => sfx.isMuted(),
     getRadioVolume: () => radio.getVolume(),
     onSetRadioVolume: (vol) => radio.setVolume(vol),
+    getEngineVolume: () => sfx.getEngineVolume(),
+    onSetEngineVolume: (vol) => {
+      sfx.setEngineVolume(vol);
+      activeGameSettings.engineVolume = vol;
+      writeSavedGameSettings(activeGameSettings);
+    },
     getGameSettings: (): GameSettings => ({ ...activeGameSettings }),
     onChangeGameSettings: (settings) => {
       activeGameSettings = { ...activeGameSettings, ...settings };
@@ -1265,6 +1293,7 @@ function bootGame(seed: number, prebuilt?: { map: CityMap; renderer: WorldRender
     getAmbienceSectorCount: () => sfx.sectorAmbience.getSectorCount(),
     onRefreshAmbience: async () => (await sfx.sectorAmbience.refresh()).sectorCount,
     onClearAutosave: () => {
+      autosaveDisabled = true;
       clearAutosave();
     },
     getSteamStatus: () => currentSteamStatus,
@@ -1547,6 +1576,45 @@ function bootGame(seed: number, prebuilt?: { map: CityMap; renderer: WorldRender
   let running = true;
   let lastEventSnapTick = -1;
 
+  const persistNow = (useBeacon = false) => {
+    if (autosaveDisabled || !latestLocalEnt?.character) return;
+    const c = latestLocalEnt.character;
+    const myId = net.playerId;
+    const ownedHouses =
+      hasPropertiesSnap && myId
+        ? Object.entries(lastProperties.ownedHouses)
+            .filter(([, ownerId]) => ownerId === myId)
+            .map(([hid]) => hid)
+        : undefined;
+    const ownedVehicles =
+      hasPropertiesSnap && myId ? (lastProperties.ownedVehicles[myId] ?? []) : undefined;
+    saveProfile(
+      {
+        money: c.money,
+        armor: c.armor ?? 0,
+        hp: latestLocalEnt.health?.dead ? 100 : (latestLocalEnt.health?.hp ?? 100),
+        weapons: c.weapons.map((w) => w.defId),
+        weaponIdx: c.current,
+        bagId: c.bag ?? "none",
+        inventory: (c.inventory ?? []).map((it) => ({
+          itemId: it.id,
+          qty: it.qty,
+          ...(it.ammo != null ? { ammo: it.ammo } : {}),
+        })),
+        pos:
+          !latestLocalEnt.health?.dead && !c.interiorId
+            ? { x: latestLocalEnt.t.x, y: latestLocalEnt.t.y, rot: latestLocalEnt.t.rot, seed }
+            : undefined,
+        ...(ownedHouses !== undefined ? { ownedHouses } : {}),
+        ...(ownedVehicles !== undefined ? { ownedVehicles } : {}),
+      },
+      { useBeacon },
+    );
+  };
+  const onPageExit = () => persistNow(true);
+  window.addEventListener("beforeunload", onPageExit);
+  window.addEventListener("pagehide", onPageExit);
+
   updateUiCursorAndCrosshair();
 
   const frame = (now: number) => {
@@ -1621,7 +1689,10 @@ function bootGame(seed: number, prebuilt?: { map: CityMap; renderer: WorldRender
 
     if (snap) {
       lastMission = snap.mission;
-      if (snap.properties) lastProperties = snap.properties;
+      if (snap.properties) {
+        lastProperties = snap.properties;
+        hasPropertiesSnap = true;
+      }
       const weather = snap.weather;
       const rainAudioIntensity =
         weather && (weather.kind === "rain" || weather.kind === "storm")
@@ -1634,32 +1705,16 @@ function bootGame(seed: number, prebuilt?: { map: CityMap; renderer: WorldRender
       const localInterp = localEntityId != null ? entities.find((e) => e.id === localEntityId) : undefined;
       let activeVeh: { ent: NonNullable<typeof localInterp>; def: ReturnType<typeof content.vehicle> } | null = null;
       if (localInterp) {
+        latestLocalEnt = localInterp;
         lastLocalPos = { x: localInterp.t.x, y: localInterp.t.y };
         localAlive = !localInterp.health?.dead;
         localAliveOnFoot = localAlive && localInterp.character?.vehicleId == null;
         localInteriorId = localInterp.character?.interiorId ?? null;
         if (localInterp.character?.appearance) localAppearance = localInterp.character.appearance;
 
-        // Autosave periódico do estado completo do jogador
-        const persistNow = () => {
-          if (!localInterp?.character) return;
-          const c = localInterp.character;
-          saveProfile({
-            money: c.money,
-            armor: c.armor ?? 0,
-            hp: localInterp.health?.dead ? 100 : (localInterp.health?.hp ?? 100),
-            weapons: c.weapons.map((w) => w.defId),
-            bagId: c.bag ?? "none",
-            inventory: (c.inventory ?? []).map((it) => ({ itemId: it.id, qty: it.qty })),
-            pos:
-              !localInterp.health?.dead && !c.interiorId
-                ? { x: localInterp.t.x, y: localInterp.t.y, rot: localInterp.t.rot, seed }
-                : undefined,
-          });
-        };
         if (now - lastProfileSave > 2000) {
           lastProfileSave = now;
-          persistNow();
+          persistNow(false);
         }
 
         const inVeh = localInterp.character?.vehicleId != null;
@@ -1677,9 +1732,21 @@ function bootGame(seed: number, prebuilt?: { map: CityMap; renderer: WorldRender
         if (veh?.vehicle) {
           const def = content.vehicle(veh.vehicle.defId);
           activeVeh = { ent: veh, def };
-          sfx.setEngine(true, veh.vehicle.speed / def.maxSpeed, def.kind);
+          const maxGears = getVehicleMaxGears(def);
+          const { gear, rpmRatio } = computeGear(veh.vehicle.speed, def.maxSpeed, maxGears);
+          const engineOn = !veh.vehicle.wrecked && (veh.vehicle.fuel ?? 100) > 0;
+          sfx.setEngine(engineOn, {
+            speed: veh.vehicle.speed,
+            maxSpeed: def.maxSpeed,
+            kind: def.kind,
+            model: def.model,
+            defId: def.id,
+            gear,
+            rpmRatio,
+            boosting: !!veh.vehicle.boosting,
+          });
         } else {
-          sfx.setEngine(false, 0, "car");
+          sfx.setEngine(false);
         }
       }
 
@@ -1905,6 +1972,9 @@ function bootGame(seed: number, prebuilt?: { map: CityMap; renderer: WorldRender
 
   requestAnimationFrame(frame);
   return () => {
+    persistNow(false);
+    window.removeEventListener("beforeunload", onPageExit);
+    window.removeEventListener("pagehide", onPageExit);
     running = false;
     phoneBtn.removeEventListener("click", onPhoneBtnClick);
     phoneBtn.removeEventListener("mousedown", stopBtnEvent);

@@ -418,6 +418,18 @@ body.in-vehicle #players { bottom: 206px; }
 #crosshair::after { content: ""; position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px; background: #f9c80e; border-radius: 50%; }
 
 #net-status { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); font-size: 11px; color: rgba(255,255,255,.5); }
+.fps-counter {
+  position: fixed; top: 14px; left: 50%; transform: translateX(-50%);
+  padding: 4px 10px; border-radius: 6px;
+  background: rgba(10, 14, 22, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  font-family: "Rubik", monospace; font-size: 11px; font-weight: 700;
+  font-variant-numeric: tabular-nums; letter-spacing: 0.4px;
+  color: #4ade80; pointer-events: none; z-index: 25;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+}
+.fps-counter.fps-mid { color: #facc15; border-color: rgba(250, 204, 21, 0.35); }
+.fps-counter.fps-low { color: #f87171; border-color: rgba(248, 113, 113, 0.45); }
 
 /* ---------------- Modais de Lojas (Oficina / Armas) & Chat Rápido */
 #shop-root { position: fixed; inset: 0; z-index: 66; pointer-events: none; }

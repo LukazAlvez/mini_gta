@@ -24,6 +24,7 @@ import {
   PLAYER_COLORS,
   PROTOCOL_VERSION,
   randomCitySeed,
+  resolveCircleVsMap,
   SANDBOX_CATALOG_MAP,
   SANDBOX_MAX_ITEMS,
   sanitizeAppearance,
@@ -141,11 +142,21 @@ export class GameRoom {
       acc = Math.min(acc, 0.25);
       let stepped = 0;
       while (acc >= dt) {
-        this.game.sim.step(dt);
+        try {
+          this.game.sim.step(dt);
+        } catch (err) {
+          console.error("[room:tick]", err);
+        }
         acc -= dt;
         stepped++;
       }
-      if (stepped > 0) this.broadcastSnapshot();
+      if (stepped > 0) {
+        try {
+          this.broadcastSnapshot();
+        } catch (err) {
+          console.error("[room:snapshot]", err);
+        }
+      }
       while (nextAt <= now) nextAt += stepMs;
       this.timer = setTimeout(tick, Math.max(1, Math.round(nextAt - performance.now())));
     };
@@ -175,18 +186,25 @@ export class GameRoom {
       } catch {
         return;
       }
-      if (!player) {
-        if (msg.t !== "join") return;
-        if (msg.version !== PROTOCOL_VERSION) {
-          return this.send(ws, { t: "reject", reason: "Versão diferente do servidor" });
+      try {
+        if (!player) {
+          if (msg.t !== "join") return;
+          if (msg.version !== PROTOCOL_VERSION) {
+            return this.send(ws, { t: "reject", reason: "Versão diferente do servidor" });
+          }
+          if (this.players.size >= MAX_PLAYERS) {
+            return this.send(ws, { t: "reject", reason: "Sala cheia (máx. 4 jogadores)" });
+          }
+          player = this.join(ws, msg.name, msg.appearance, msg.profile, msg.requestedSeed);
+          return;
         }
-        if (this.players.size >= MAX_PLAYERS) {
-          return this.send(ws, { t: "reject", reason: "Sala cheia (máx. 4 jogadores)" });
+        this.handleMessage(player, msg);
+      } catch (err) {
+        console.error("[room:msg]", err);
+        if (player) {
+          this.game.world.emitNet({ type: "toast", text: "Erro ao processar ação.", color: "#e74c3c" });
         }
-        player = this.join(ws, msg.name, msg.appearance, msg.profile, msg.requestedSeed);
-        return;
       }
-      this.handleMessage(player, msg);
     });
     ws.on("close", () => {
       if (player) this.leave(player);
@@ -199,36 +217,74 @@ export class GameRoom {
     if (!c) return;
     const w = this.game.world;
     if (profile && typeof profile.money === "number" && Number.isFinite(profile.money)) {
-      c.money = clamp(Math.floor(profile.money), 0, 50_000);
+      c.money = clamp(Math.floor(profile.money), 0, 1_000_000);
     }
     if (profile && typeof profile.armor === "number" && Number.isFinite(profile.armor)) {
       c.armor = clamp(Math.floor(profile.armor), 0, 100);
     }
     if (profile && Array.isArray(profile.weapons)) {
-      const owned = new Set(c.weapons.map((s) => s.defId));
-      for (const rawId of profile.weapons.slice(0, 10)) {
-        if (typeof rawId !== "string" || owned.has(rawId)) continue;
-        const wdef = w.content.weapons.get(rawId);
-        if (!wdef) continue;
-        owned.add(rawId);
-        c.weapons.push({ defId: wdef.id, ammo: wdef.magazine });
+      if (profile.hasSave) {
+        const replaced: typeof c.weapons = [];
+        const owned = new Set<string>();
+        for (const rawId of profile.weapons.slice(0, 12)) {
+          if (typeof rawId !== "string" || owned.has(rawId)) continue;
+          const wdef = w.content.weapons.get(rawId);
+          if (!wdef) continue;
+          owned.add(rawId);
+          replaced.push({ defId: wdef.id, ammo: wdef.magazine });
+        }
+        c.weapons = replaced;
+      } else {
+        const owned = new Set(c.weapons.map((s) => s.defId));
+        for (const rawId of profile.weapons.slice(0, 12)) {
+          if (typeof rawId !== "string" || owned.has(rawId)) continue;
+          const wdef = w.content.weapons.get(rawId);
+          if (!wdef) continue;
+          owned.add(rawId);
+          c.weapons.push({ defId: wdef.id, ammo: wdef.magazine });
+        }
+      }
+      if (typeof profile.weaponIdx === "number" && Number.isFinite(profile.weaponIdx)) {
+        c.current = c.weapons.length > 0 ? clamp(Math.floor(profile.weaponIdx), -1, c.weapons.length - 1) : -1;
       }
     }
     if (profile && typeof profile.hp === "number" && Number.isFinite(profile.hp) && ent.health) {
       ent.health.hp = clamp(Math.floor(profile.hp), 15, ent.health.max);
     }
-    if (profile && typeof profile.bagId === "string" && ["none", "bolsa", "duffle", "mochila"].includes(profile.bagId)) {
+    if (profile && typeof profile.bagId === "string" && ["none", "pouch", "backpack", "tactical"].includes(profile.bagId)) {
       c.bag = profile.bagId as typeof c.bag;
     }
-    if (profile && Array.isArray(profile.inventory)) {
-      c.inventory = profile.inventory
-        .filter((it) => it && typeof it.itemId === "string" && typeof it.qty === "number" && Number.isFinite(it.qty) && it.qty > 0)
-        .slice(0, 16)
-        .map((it) => ({ id: it.itemId, kind: "consumable", qty: clamp(Math.floor(it.qty), 1, 99) }) as unknown as typeof c.inventory[number]);
+    if (profile && Array.isArray(profile.inventory) && (profile.hasSave || profile.inventory.length > 0)) {
+      const restored: typeof c.inventory = [];
+      for (const it of profile.inventory) {
+        if (!it || typeof it.itemId !== "string" || typeof it.qty !== "number" || !Number.isFinite(it.qty) || it.qty <= 0) {
+          continue;
+        }
+        const cdef = CONSUMABLE_ITEMS[it.itemId];
+        if (cdef) {
+          restored.push({
+            id: cdef.id,
+            kind: cdef.kind,
+            qty: clamp(Math.floor(it.qty), 1, 99),
+          });
+        } else {
+          const wdef = w.content.weapons.get(it.itemId);
+          if (wdef) {
+            const ammoVal = typeof it.ammo === "number" && Number.isFinite(it.ammo) ? it.ammo : wdef.magazine;
+            restored.push({
+              id: wdef.id,
+              kind: "weapon",
+              qty: 1,
+              ammo: clamp(Math.floor(ammoVal), 0, wdef.magazine),
+            });
+          }
+        }
+        if (restored.length >= 16) break;
+      }
+      c.inventory = restored;
     }
     if (
       profile?.pos &&
-      profile.pos.seed === this.seed &&
       typeof profile.pos.x === "number" &&
       typeof profile.pos.y === "number" &&
       Number.isFinite(profile.pos.x) &&
@@ -237,9 +293,10 @@ export class GameRoom {
       const px = clamp(profile.pos.x, 8, w.map.width * TILE - 8);
       const py = clamp(profile.pos.y, 8, w.map.height * TILE - 8);
       const tt = tileAt(w.map, px, py);
-      if (!isWallTile(tt)) {
+      if (!isWallTile(tt) && tt !== T.Water) {
         ent.t.x = px;
         ent.t.y = py;
+        resolveCircleVsMap(w.map, ent.t, 0.45);
         if (typeof profile.pos.rot === "number" && Number.isFinite(profile.pos.rot)) {
           ent.t.rot = profile.pos.rot;
           c.aim = profile.pos.rot;
@@ -286,6 +343,28 @@ export class GameRoom {
     ent.character!.money = 200;
     this.applyProfileToChar(ent, profile);
 
+    if (profile && Array.isArray(profile.ownedHouses)) {
+      const validHouses = new Set(w.map.houses.map((h) => h.id));
+      for (const rawHid of profile.ownedHouses.slice(0, 24)) {
+        if (typeof rawHid !== "string" || !validHouses.has(rawHid)) continue;
+        const curOwner = this.ownedHouses.get(rawHid);
+        if (!curOwner || !this.players.has(curOwner)) {
+          this.ownedHouses.set(rawHid, id);
+        }
+      }
+    }
+    if (profile && Array.isArray(profile.ownedVehicles)) {
+      const vehSet = new Set<string>();
+      for (const rawVid of profile.ownedVehicles.slice(0, 32)) {
+        if (typeof rawVid === "string" && w.content.vehicles.has(rawVid)) {
+          vehSet.add(rawVid);
+        }
+      }
+      if (vehSet.size > 0) {
+        this.ownedVehicles.set(id, [...vehSet]);
+      }
+    }
+
     const p: Player = { id, ws, name, color, appearance, entityId: ent.id, lastSeq: 0, ping: 0 };
     this.players.set(id, p);
     this.send(ws, { t: "welcome", playerId: id, seed: this.seed, tickRate: TICK_RATE, color });
@@ -322,6 +401,15 @@ export class GameRoom {
         money: c?.money ?? 200,
         armor: c?.armor ?? 0,
         weapons: c ? c.weapons.map((s) => s.defId) : [],
+        weaponIdx: c?.current ?? 0,
+        bagId: c?.bag ?? "none",
+        inventory: c
+          ? c.inventory.map((it) => ({
+              itemId: it.id,
+              qty: it.qty,
+              ...(it.ammo != null ? { ammo: it.ammo } : {}),
+            }))
+          : [],
         kills: c?.kills ?? 0,
         deaths: c?.deaths ?? 0,
       };
@@ -347,7 +435,13 @@ export class GameRoom {
       ent.character!.armor = item.armor;
       ent.character!.kills = item.kills;
       ent.character!.deaths = item.deaths;
-      this.applyProfileToChar(ent, { weapons: item.weapons });
+      this.applyProfileToChar(ent, {
+        hasSave: true,
+        weapons: item.weapons,
+        weaponIdx: item.weaponIdx,
+        bagId: item.bagId,
+        inventory: item.inventory,
+      });
       item.player.appearance = item.appearance;
       item.player.entityId = ent.id;
       this.send(item.player.ws, { t: "world_reset", seed: clean });

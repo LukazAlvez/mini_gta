@@ -14,9 +14,23 @@ export interface SpeedometerState {
   flatTires?: number;
 }
 
+const GEAR_THRESHOLDS_4 = [0.26, 0.52, 0.78, 1.0];
 const GEAR_THRESHOLDS_5 = [0.22, 0.44, 0.66, 0.85, 1.0];
+const GEAR_THRESHOLDS_6 = [0.16, 0.32, 0.49, 0.67, 0.84, 1.0];
 
-/** Calcula a marcha atual (R, N, 1..maxGears) e o giro relativo (0..1) a partir da velocidade. */
+/** Quantidade de marchas à frente conforme a categoria do veículo. */
+export function getVehicleMaxGears(def: Pick<VehicleDef, "id" | "model" | "kind">): number {
+  if (def.kind === "boat") return 1;
+  if (def.model === "skyline" || def.model === "caminhao" || def.model === "carreta" || def.model === "guincho") {
+    return 6;
+  }
+  if (def.model === "fusca" || def.model === "kombi" || def.model === "trator" || def.model === "empilhadeira") {
+    return 4;
+  }
+  return 5;
+}
+
+/** Calcula a marcha atual (R, N, D, 1..maxGears) e o giro relativo (0..1) a partir da velocidade. */
 export function computeGear(
   speedMs: number,
   maxSpeedMs: number,
@@ -34,12 +48,17 @@ export function computeGear(
 
   const safeMax = Math.max(1, maxSpeedMs);
   const ratio = clamp(speedMs / safeMax, 0, 1);
-  const gears = Math.max(1, Math.min(6, Math.round(maxGears)));
+  if (maxGears <= 1) {
+    return { gear: "D", rpmRatio: clamp(0.22 + ratio * 0.76, 0.2, 0.98) };
+  }
+
+  const gears = Math.max(2, Math.min(6, Math.round(maxGears)));
+  const table = gears === 4 ? GEAR_THRESHOLDS_4 : gears === 5 ? GEAR_THRESHOLDS_5 : gears === 6 ? GEAR_THRESHOLDS_6 : null;
 
   let g = gears;
   let prevCut = 0;
   for (let i = 0; i < gears; i++) {
-    const cut = gears === 5 ? GEAR_THRESHOLDS_5[i] : (i + 1) / gears;
+    const cut = table ? table[i] : (i + 1) / gears;
     if (ratio <= cut || i === gears - 1) {
       g = i + 1;
       const seg = clamp((ratio - prevCut) / Math.max(0.05, cut - prevCut), 0, 1);
@@ -223,7 +242,7 @@ export class Speedometer {
     this.smoothKmh += (rawKmh - this.smoothKmh) * damp;
     if (rawKmh < 0.2 && this.smoothKmh < 0.2) this.smoothKmh = 0;
 
-    const { gear, rpmRatio } = computeGear(vehicle.speed, vehicle.def.maxSpeed, 5);
+    const { gear, rpmRatio } = computeGear(vehicle.speed, vehicle.def.maxSpeed, getVehicleMaxGears(vehicle.def));
     this.smoothRpm += (rpmRatio - this.smoothRpm) * (1 - Math.exp(-14 * Math.max(0.001, dt)));
 
     const dialMax = Math.max(80, Math.ceil((vehicle.def.maxSpeed * 3.6) / 20) * 20);

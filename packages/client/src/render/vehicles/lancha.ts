@@ -12,7 +12,7 @@ export const buildLancha: VehicleBuilder = (def, color, variant) =>
     worldWid: def.width * 1.18,
     worldHeight: def.height,
     subSlices: 3,
-    yBase: 0.04,
+    yBase: -0.36,
     drawSlice: (g, s, _total, pal) => {
       const hullWhite = 0xf4f7fb;
       const hullNavy = 0x16293d;

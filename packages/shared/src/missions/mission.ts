@@ -99,8 +99,16 @@ export const step = {
     return {
       text,
       start(ctx) {
+        if (!ctx.world.content.vehicles.has(defId)) {
+          ctx.fail("Veículo da missão indisponível");
+          return;
+        }
         const z = ctx.zone(nearZone);
         const spot = nearestSpawn(ctx.world, z.x + z.w / 2, z.y + z.h / 2);
+        if (!spot) {
+          ctx.fail("Veículo da missão indisponível");
+          return;
+        }
         const v = ctx.spawnVehicle(defId, spot.x, spot.y, spot.rot, color);
         ctx.vars[varName] = v.id;
       },
@@ -109,9 +117,10 @@ export const step = {
         return v ? { x: v.t.x, y: v.t.y } : null;
       },
       update(ctx) {
+        if (ctx.failReason) return "failed";
         const v = ctx.world.get(ctx.vars[varName] as number);
-        if (!v || v.vehicle!.wrecked || v.vehicle!.burning > 0) return ctx.fail("O veículo foi destruído!");
-        const driver = ctx.world.get(v.vehicle!.seats[0]);
+        if (!v || !v.vehicle || v.vehicle.wrecked || v.vehicle.burning > 0) return ctx.fail("O veículo foi destruído!");
+        const driver = ctx.world.get(v.vehicle.seats[0]);
         return driver?.character?.playerId ? "done" : "running";
       },
     };
@@ -253,8 +262,8 @@ export class MissionSystem implements System {
       });
       resolveCircleVsMap(w.map, ent.t, 0.45);
       // Fallback caso o ponto fique longe do spawn; mantém dentro de limites seguros
-      ent.t.x = Math.max(TILE, Math.min(w.map.width - TILE, ent.t.x));
-      ent.t.y = Math.max(TILE, Math.min(w.map.height - TILE, ent.t.y));
+      ent.t.x = Math.max(TILE, Math.min(w.map.width * TILE - TILE, ent.t.x));
+      ent.t.y = Math.max(TILE, Math.min(w.map.height * TILE - TILE, ent.t.y));
       ent.tags.missionNpc = npcDef.id;
       ent.tags.invulnerable = true;
       this.npcEntities.set(npcDef.id, { def: npcDef, entityId: ent.id, missionId: entry.missionId });
@@ -279,10 +288,17 @@ export class MissionSystem implements System {
     }
     const a = this.active;
     const st = a.def.steps[a.stepIndex];
+    if (!st) return this.finish(w, false, "Erro interno na missão");
     a.ctx.stepIndex = a.stepIndex;
     a.ctx.stepTime += dt;
     if (a.ctx.players().length === 0) return this.finish(w, false, "Todos saíram");
-    let res = st.update(a.ctx, dt);
+    let res: StepResult;
+    try {
+      res = st.update(a.ctx, dt);
+    } catch (err) {
+      console.error("[mission:update]", err);
+      return this.finish(w, false, "Erro interno na missão");
+    }
     if (st.timeLimit && a.ctx.stepTime > st.timeLimit && res === "running") res = a.ctx.fail("O tempo acabou!");
     if (res === "failed") return this.finish(w, false, a.ctx.failReason ?? "Missão falhou");
     if (res === "done") {
@@ -378,8 +394,9 @@ export class MissionSystem implements System {
       players: () => [...w.players()],
       zone: (id) => {
         const z = findZone(w.map, id);
-        if (!z) throw new Error(`Zona inexistente: ${id}`);
-        return z;
+        if (z) return z;
+        console.warn(`[mission] Zona inexistente: ${id}`);
+        return w.map.zones[0] ?? { id, name: id, x: 300, y: 1000, w: 20, h: 20 };
       },
       npcPos: (npcId) => this.getNpcPos(w, npcId),
       spawnVehicle: (defId, x, y, rot, color) => {
@@ -417,8 +434,22 @@ export class MissionSystem implements System {
     const a = this.active!;
     const st = a.def.steps[a.stepIndex];
     a.ctx.stepIndex = a.stepIndex;
-    st.start?.(a.ctx);
-    w.emitNet({ type: "toast", text: typeof st.text === "string" ? st.text : st.text(a.ctx) });
+    try {
+      st.start?.(a.ctx);
+    } catch (err) {
+      console.error("[mission:startStep]", err);
+      this.finish(w, false, "Erro interno na missão");
+      return;
+    }
+    if (a.ctx.failReason) {
+      this.finish(w, false, a.ctx.failReason);
+      return;
+    }
+    try {
+      w.emitNet({ type: "toast", text: typeof st.text === "string" ? st.text : st.text(a.ctx) });
+    } catch (err) {
+      console.error("[mission:startStep:text]", err);
+    }
   }
 
   private finish(w: GameWorld, success: boolean, reason?: string) {
@@ -543,15 +574,27 @@ export class MissionSystem implements System {
     if (!this.active) return { active: null, available, npcs };
     const a = this.active;
     const st = a.def.steps[a.stepIndex];
+    let stepText = "";
+    let stepMarker: { x: number; y: number } | null = null;
+    try {
+      stepText = st ? (typeof st.text === "string" ? st.text : st.text(a.ctx)) : "";
+    } catch (err) {
+      console.error("[mission:getState:text]", err);
+    }
+    try {
+      stepMarker = st?.marker?.(a.ctx) ?? null;
+    } catch (err) {
+      console.error("[mission:getState:marker]", err);
+    }
     return {
       active: {
         id: a.def.id,
         title: a.def.title,
-        text: typeof st.text === "string" ? st.text : st.text(a.ctx),
+        text: stepText,
         step: a.stepIndex + 1,
         steps: a.def.steps.length,
-        timeLeft: st.timeLimit ? Math.max(0, st.timeLimit - a.ctx.stepTime) : null,
-        marker: st.marker?.(a.ctx) ?? null,
+        timeLeft: st?.timeLimit ? Math.max(0, st.timeLimit - a.ctx.stepTime) : null,
+        marker: stepMarker,
       },
       available,
       npcs,

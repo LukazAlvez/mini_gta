@@ -5,6 +5,7 @@ import { computeTuningStats } from "../content/tuning";
 import { resolveCircleVsMap, resolveCircleVsSandboxProps, resolveCircleVsWaterMap, vehicleCircles } from "../physics/collision";
 import { T, elevationAt, tileAt } from "../world/cityGen";
 import { clamp, wrapAngle } from "../math";
+import { isInAnyPlayerView } from "./aiHelpers";
 import { exitVehicle } from "./character";
 
 const hornCooldown = new Map<number, number>();
@@ -76,7 +77,8 @@ export const vehicleSystem: System = {
       const hornDown = !!inp?.horn;
 
       if (isPlayerDriver && rawThrottle !== 0 && v.fuel > 0) {
-        v.fuel = Math.max(0, v.fuel - (0.35 + Math.abs(vF0) * 0.045) * dt);
+        // Consumo de combustível reduzido significativamente (~60% mais econômico, tanque dura bem mais)
+        v.fuel = Math.max(0, v.fuel - (0.12 + Math.abs(vF0) * 0.016) * dt);
       }
 
       if (v.nitro && !v.wrecked && throttle > 0 && !!inp?.run && v.nitroCharge > 2 && (!isPlayerDriver || v.fuel > 0)) {
@@ -433,12 +435,12 @@ function collideVehicleWithMap(w: GameWorld, e: Entity, isBoat: boolean, blockWa
     const tangDrag = Math.max(0.84, 1 - Math.min(0.16, impact * 0.022));
     e.vel.x *= tangDrag;
     e.vel.y *= tangDrag;
-    if (impact > 6) {
-      w.damage(e.id, (impact - 6) * 5, null, "crash");
+    if (impact > 8.5) {
+      w.damage(e.id, (impact - 8.5) * 2.5, null, "crash");
       w.emitNet({ type: "crash", x: e.t.x, y: e.t.y, force: impact });
       // ocupantes de moto se machucam
       if (w.content.vehicle(e.vehicle!.defId).kind === "moto")
-        for (const id of e.vehicle!.seats) if (id != null) w.damage(id, (impact - 6) * 3, null, "crash");
+        for (const id of e.vehicle!.seats) if (id != null) w.damage(id, (impact - 8.5) * 2, null, "crash");
     }
   }
   e.vehicle!.speed = e.vel.x * Math.cos(e.t.rot) + e.vel.y * Math.sin(e.t.rot);
@@ -508,9 +510,12 @@ export function createVehicleLifecycleSystem(): System {
         else aliveRoad++;
       }
 
-      // Reposição de lanchas no mar e rios
+      const players = [...w.players()];
+
+      // Reposição de lanchas no mar e rios (fora da visão dos jogadores)
       if (aliveBoats < Math.min(6, w.map.boatSpawns.length) && w.content.vehicles.has("lancha")) {
         for (const bsp of w.map.boatSpawns) {
+          if (players.length > 0 && isInAnyPlayerView(w, players, bsp.x, bsp.y, "vehicle")) continue;
           let blocked = false;
           for (const o of w.vehicles()) {
             if (Math.hypot(o.t.x - bsp.x, o.t.y - bsp.y) < 7) {
@@ -528,16 +533,15 @@ export function createVehicleLifecycleSystem(): System {
       const toSpawn = spawnTimer === 0
         ? Math.max(0, w.settings.maxVehicles - aliveRoad)
         : Math.min(1, w.settings.maxVehicles - aliveRoad);
-      const players = [...w.players()];
       const defs = [...w.content.vehicles.values()].filter((d) => d.kind !== "boat" && d.spawnWeight > 0);
       const totalW = defs.reduce((s, d) => s + d.spawnWeight, 0);
       if (totalW <= 0) return;
       for (let n = 0; n < toSpawn; n++) {
-        for (let attempt = 0; attempt < 12; attempt++) {
+        for (let attempt = 0; attempt < 24; attempt++) {
           const sp = w.rng.pick(w.map.vehicleSpawns);
           let blocked = false;
           for (const o of w.vehicles()) if (Math.hypot(o.t.x - sp.x, o.t.y - sp.y) < 6) { blocked = true; break; }
-          if (!blocked) for (const p of players) if (Math.hypot(p.t.x - sp.x, p.t.y - sp.y) < 40) { blocked = true; break; }
+          if (!blocked && players.length > 0 && isInAnyPlayerView(w, players, sp.x, sp.y, "vehicle")) blocked = true;
           if (blocked) continue;
           let r = w.rng.next() * totalW;
           let def = defs[0];

@@ -27,6 +27,7 @@ export interface GameSettings {
   visualFilter?: "default" | "gta4";
   cameraMode?: "topdown" | "tps";
   tpsSensitivity?: number;
+  engineVolume?: number;
 }
 
 export interface PhoneCallbacks {
@@ -56,6 +57,8 @@ export interface PhoneCallbacks {
   isMuted(): boolean;
   getRadioVolume?(): number;
   onSetRadioVolume?(volume: number): void;
+  getEngineVolume?(): number;
+  onSetEngineVolume?(volume: number): void;
   getGameSettings?(): GameSettings;
   onChangeGameSettings?(settings: GameSettings): void;
   onBeep(): void;
@@ -244,6 +247,8 @@ export class PhoneUI {
   private muteBtn: HTMLButtonElement;
   private radioVolumeSlider: HTMLInputElement | null = null;
   private radioVolumeLabel: HTMLSpanElement | null = null;
+  private engineVolumeSlider: HTMLInputElement | null = null;
+  private engineVolumeLabel: HTMLSpanElement | null = null;
   private musicFolderInfoEl: HTMLDivElement | null = null;
   private nextTrackBtn: HTMLButtonElement | null = null;
   private textureFolderInfoEl: HTMLDivElement | null = null;
@@ -890,6 +895,30 @@ export class PhoneUI {
     });
     ambVolBox.append(ambVolHeader, ambVolSlider);
 
+    const engineVolBox = document.createElement("div");
+    engineVolBox.className = "phone-volume-box";
+    const engineVolHeader = document.createElement("div");
+    engineVolHeader.className = "phone-volume-header";
+    const engineVolTitle = document.createElement("span");
+    engineVolTitle.textContent = "🚗 Volume dos Motores";
+    this.engineVolumeLabel = document.createElement("span");
+    const curEngineVol = Math.round((this.cb.getEngineVolume ? this.cb.getEngineVolume() : 0.85) * 100);
+    this.engineVolumeLabel.textContent = `${curEngineVol}%`;
+    engineVolHeader.append(engineVolTitle, this.engineVolumeLabel);
+
+    this.engineVolumeSlider = document.createElement("input");
+    this.engineVolumeSlider.type = "range";
+    this.engineVolumeSlider.min = "0";
+    this.engineVolumeSlider.max = "100";
+    this.engineVolumeSlider.value = String(curEngineVol);
+    this.engineVolumeSlider.className = "phone-volume-slider";
+    this.engineVolumeSlider.addEventListener("input", () => {
+      const val = parseInt(this.engineVolumeSlider?.value ?? "85", 10);
+      if (this.engineVolumeLabel) this.engineVolumeLabel.textContent = `${val}%`;
+      this.cb.onSetEngineVolume?.(val / 100);
+    });
+    engineVolBox.append(engineVolHeader, this.engineVolumeSlider);
+
     this.musicFolderInfoEl = document.createElement("div");
     this.musicFolderInfoEl.className = "phone-player-stats";
     this.musicFolderInfoEl.style.marginTop = "6px";
@@ -980,6 +1009,7 @@ export class PhoneUI {
       this.muteBtn,
       radioVolBox,
       ambVolBox,
+      engineVolBox,
       this.musicFolderInfoEl,
       refreshMusicBtn,
       refreshSoundsBtn,
@@ -1558,6 +1588,11 @@ export class PhoneUI {
         this.radioVolumeSlider.value = String(vol);
         this.radioVolumeLabel.textContent = `${vol}%`;
       }
+      if (this.cb.getEngineVolume && this.engineVolumeSlider && this.engineVolumeLabel) {
+        const vol = Math.round(this.cb.getEngineVolume() * 100);
+        this.engineVolumeSlider.value = String(vol);
+        this.engineVolumeLabel.textContent = `${vol}%`;
+      }
       this.updateMusicFolderInfo();
       this.updateTextureFolderInfo();
       void this.cb.onRefreshMusicFolder?.().then((count) => this.updateMusicFolderInfo(count));
@@ -1804,7 +1839,7 @@ export class PhoneUI {
     if (defaultJobRegistry.all().length === 0) {
       for (const j of DEFAULT_JOBS) defaultJobRegistry.register(j);
     }
-    const jobKey = job ? `J:${job.jobId}:${job.stopIndex}:${job.earnedTotal}` : "J:none";
+    const jobKey = job ? `J:${job.jobId}:${job.phase ?? "route"}:${job.stopIndex}:${job.earnedTotal}` : "J:none";
     const activeKey = mission.active ? `A:${mission.active.id}:${mission.active.step}` : "none";
     const availKey = mission.available.map((m) => m.id).join(",");
     const key = `${jobKey}|${activeKey}|${availKey}`;
@@ -1824,7 +1859,10 @@ export class PhoneUI {
       jCard.className = "phone-setting-card";
       const jt = document.createElement("div");
       jt.className = "phone-section-label";
-      jt.textContent = `Turno Ativo (${job.stopIndex + 1}/${job.totalStops}) · R$ ${job.earnedTotal}`;
+      jt.textContent =
+        job.phase === "pickup_vehicle"
+          ? "Aguardando retirada do veículo"
+          : `Turno Ativo (${job.stopIndex + 1}/${job.totalStops}) · R$ ${job.earnedTotal}`;
       const jName = document.createElement("div");
       jName.className = "phone-row-title";
       jName.textContent = `${job.icon} ${job.title}`;
@@ -1855,7 +1893,7 @@ export class PhoneUI {
             onClick: () => {
               this.cb.onBeep();
               this.cb.onPhoneAction("start_job", j.id);
-              this.showToast(`Turno iniciado: ${j.name}`);
+              this.showToast(j.requireVehicle ? `Vá buscar o veículo: ${j.name}` : `Turno iniciado: ${j.name}`);
               this.close();
             },
           }),

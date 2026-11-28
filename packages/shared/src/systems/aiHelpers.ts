@@ -256,3 +256,50 @@ export function steerVehiclePursuit(
     stuckTimer,
   };
 }
+
+/**
+ * Verifica se a coordenada (x, y) está visível para algum jogador ativo.
+ * Bloqueia 360° em distância curta/média e, até o limite de renderização em 3ª pessoa,
+ * verifica cone frontal amplo e oclusão por construções/terreno sólido.
+ */
+export function isInAnyPlayerView(
+  w: GameWorld,
+  players: Entity[],
+  x: number,
+  y: number,
+  kind: "npc" | "vehicle" = "vehicle",
+): boolean {
+  const minAllAround = kind === "npc" ? 64 : 72;
+  const maxViewDist = kind === "npc" ? 116 : 142;
+  const minSq = minAllAround * minAllAround;
+  const maxSq = maxViewDist * maxViewDist;
+
+  for (let i = 0; i < players.length; i++) {
+    const p = players[i];
+    if (!p.character || p.character.interiorId != null) continue;
+    const dx = x - p.t.x;
+    const dy = y - p.t.y;
+    const dSq = dx * dx + dy * dy;
+    if (dSq < minSq) return true;
+    if (dSq >= maxSq) continue;
+
+    const dist = Math.sqrt(dSq);
+    const ux = dx / dist;
+    const uy = dy / dist;
+
+    const aimAngle = p.character.aim ?? p.t.rot;
+    let inCone = Math.cos(aimAngle) * ux + Math.sin(aimAngle) * uy > 0.2;
+    if (!inCone && p.character.vehicleId != null) {
+      const veh = w.get(p.character.vehicleId);
+      if (veh) {
+        inCone = Math.cos(veh.t.rot) * ux + Math.sin(veh.t.rot) * uy > 0.2;
+      }
+    }
+    if (!inCone) continue;
+
+    if (raycastTiles(w.map, p.t.x, p.t.y, ux, uy, dist) >= dist - 2.0) {
+      return true;
+    }
+  }
+  return false;
+}

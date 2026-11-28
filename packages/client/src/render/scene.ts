@@ -31,6 +31,8 @@ import {
   type WeatherState,
 } from "@cc/shared";
 import { buildInteriorMesh, type InteriorSceneHandle } from "./interiors";
+import { AmbientWildlife } from "./wildlife";
+import { SkySystem } from "./sky";
 import {
   buildExteriorOficinaGate,
   buildTuningBayStudio,
@@ -309,6 +311,8 @@ export class WorldRenderer {
   private city: CityMeshes;
   readonly effects = new Effects();
   private weatherFx = new WeatherFx();
+  private wildlife: AmbientWildlife;
+  private sky: SkySystem;
   private onResizeBound = () => this.onResize();
 
   private chars = new Map<number, CharVisual>();
@@ -408,7 +412,7 @@ export class WorldRenderer {
   ) {
     void _composerLib;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -501,6 +505,10 @@ export class WorldRenderer {
     }
     this.city = buildCityMeshes(map);
     this.scene.add(this.city.group);
+    this.wildlife = new AmbientWildlife(map);
+    this.scene.add(this.wildlife.group);
+    this.sky = new SkySystem();
+    this.scene.add(this.sky.group);
 
     const laserGeo = new THREE.BufferGeometry().setFromPoints([
       new THREE.Vector3(0, 0, 0),
@@ -589,6 +597,7 @@ export class WorldRenderer {
   dispose() {
     window.removeEventListener("resize", this.onResizeBound);
     this.weatherFx.dispose();
+    this.sky.dispose();
     this.envRT?.dispose();
     this.envRT = null;
     this.carBeamGeo.dispose();
@@ -931,7 +940,7 @@ export class WorldRenderer {
       .filter((n) => n.hasAvailableMission || n.isCurrentObjective)
       .map((n) => `${n.id}:${n.isCurrentObjective ? 1 : 0}`)
       .join(",");
-    const jobKey = job ? `J:${job.jobId}:${job.stopIndex}:${Math.round(job.x)},${Math.round(job.y)}` : "J:none";
+    const jobKey = job ? `J:${job.jobId}:${job.phase ?? "route"}:${job.stopIndex}:${Math.round(job.x)},${Math.round(job.y)}` : "J:none";
     const key = mission.active
       ? `A:${mission.active.id}:${mission.active.step}:${mission.active.marker?.x ?? ""},${mission.active.marker?.y ?? ""}|N:${npcMarkKey}|${jobKey}`
       : `V:${mission.available.map((m) => m.id).join(",")}|N:${npcMarkKey}|${jobKey}`;
@@ -1263,6 +1272,15 @@ export class WorldRenderer {
         if (rec.towCable) rec.towCable.visible = false;
         continue;
       }
+      if (!isStudioTarget) {
+        const vdx = e.t.x - this.camFocus.x;
+        const vdz = e.t.y - this.camFocus.z;
+        if (vdx * vdx + vdz * vdz > 135 * 135) {
+          rec.vis.group.visible = false;
+          if (rec.towCable) rec.towCable.visible = false;
+          continue;
+        }
+      }
 
       if (isStudioTarget) {
         const prevKey = rec.vis.appliedTuningKey;
@@ -1299,10 +1317,12 @@ export class WorldRenderer {
       applyVisualTuningToVehicle(rec.vis, e.vehicle);
       updateVehicleTuningAnim(rec.vis, dt);
       const isBoat = rec.vis.kind === "boat";
-      const boatBob = isBoat ? Math.sin(this.elapsed * 2.5 + e.id) * 0.045 : 0;
-      let vehY = 0.03 + boatBob;
+      const boatWave = isBoat ? Math.sin(this.elapsed * 2.6 + e.id * 1.5) * 0.038 + Math.cos(this.elapsed * 1.4 + e.id * 0.7) * 0.022 : 0;
+      let vehY = 0.03 + (e.vehicle.airY ?? 0);
       const sinkT = !isBoat ? (e.vehicle.sinking ?? 0) : 0;
       if (isBoat) {
+        // Barco flutuando exatamente no nível da água com ondulação suave de maré
+        vehY = 0.03 + boatWave + (e.vehicle.airY ?? 0);
         rec.pitch = 0;
         rec.roll = 0;
         rec.vis.group.position.set(e.t.x, vehY, e.t.y);
@@ -1422,7 +1442,7 @@ export class WorldRenderer {
           : clamp(-speedRatio * 0.05 + Math.cos(this.elapsed * 2.1 + e.id) * 0.025, -0.09, 0.09);
       }
 
-      rec.ring.visible = !!e.tags.mission && !e.vehicle.wrecked;
+      rec.ring.visible = (!!e.tags.mission || !!e.tags.jobVehicle) && !e.vehicle.wrecked;
       if (rec.ring.visible) {
         const pulse = 1 + Math.sin(this.elapsed * 5) * 0.12;
         rec.ring.scale.setScalar(pulse);
@@ -1558,6 +1578,14 @@ export class WorldRenderer {
         vis.group.visible = false;
         continue;
       }
+      if (e.id !== localEntityId) {
+        const cdx = e.t.x - this.camFocus.x;
+        const cdz = e.t.y - this.camFocus.z;
+        if (cdx * cdx + cdz * cdz > 110 * 110) {
+          vis.group.visible = false;
+          continue;
+        }
+      }
 
       const v = c.vehicleId != null ? entById.get(c.vehicleId) : undefined;
       let inMoto = false;
@@ -1592,7 +1620,7 @@ export class WorldRenderer {
           const isFront = c.seat < 2;
           fwdOff = isFront ? 0.12 : -0.78;
           sideOff = c.seat % 2 === 0 ? -0.34 : 0.34;
-          seatY = 0.3;
+          seatY = -0.06;
           extraZ = 0;
         } else if (inPickupBed) {
           fwdOff = c.seat === 2 ? -0.95 : -1.45;
@@ -2042,7 +2070,7 @@ export class WorldRenderer {
     const tpsFov = inCarNow ? lerp(58, 66, this.camZoom) : lerp(58, 46, this.tpsAdsBlend);
     const wantFov = lerp(36, tpsFov, this.tpsBlend);
     const wantNear = lerp(0.5, 0.22, this.tpsBlend);
-    const wantFar = lerp(220, 380, this.tpsBlend);
+    const wantFar = lerp(280, 440, this.tpsBlend);
     if (
       Math.abs(this.camera.fov - wantFov) > 0.02 ||
       Math.abs(this.camera.near - wantNear) > 0.005 ||
@@ -2370,6 +2398,17 @@ export class WorldRenderer {
     const sirenDist = hideWorld ? 999 : nearestSirenDistSq < Infinity ? Math.sqrt(nearestSirenDistSq) : 999;
     this.weatherFx.group.position.y = Math.max(0, this.camFocus.y - 2);
     const weatherRes = this.weatherFx.update(dt, this.camFocus.x, this.camFocus.z, weather, worldTime);
+    this.wildlife.update(dt, this.camFocus.x, this.camFocus.z, day.nightFactor, hideWorld);
+    this.sky.update(
+      dt,
+      this.camera.position.x,
+      this.camera.position.y,
+      this.camera.position.z,
+      day,
+      weather,
+      this.elapsed,
+      hideWorld,
+    );
     this.composer.render();
     return {
       ...weatherRes,
@@ -2620,9 +2659,9 @@ export class WorldRenderer {
   }) {
     const pr =
       opts.quality === "high"
-        ? Math.min(window.devicePixelRatio, 2)
+        ? Math.min(window.devicePixelRatio, 1.5)
         : opts.quality === "medium"
-          ? Math.min(window.devicePixelRatio, 1.25)
+          ? Math.min(window.devicePixelRatio, 1.15)
           : 0.85;
     this.renderer.setPixelRatio(pr);
     this.renderer.shadowMap.enabled = opts.shadows;

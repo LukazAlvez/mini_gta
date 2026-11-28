@@ -4,14 +4,15 @@ import type { Entity } from "../ecs/components";
 import { generateCivilianAppearance } from "../content/appearance";
 import { clamp, wrapAngle } from "../math";
 import { findZone, getTrafficSignal, isSolidTile, obstaclesNear, T, TILE, tileAt, type CityMap } from "../world/cityGen";
-import { burningRepulsion } from "./aiHelpers";
+import { burningRepulsion, isInAnyPlayerView } from "./aiHelpers";
 import { exitVehicle } from "./character";
 
 const TARGET_WALKERS = 26;
 const TARGET_DRIVERS = 20;
-const SPAWN_MIN_DIST = 32;
-const SPAWN_MAX_DIST = 115;
-const DESPAWN_DIST = 150;
+const SPAWN_MIN_DIST = 64;
+const VEH_SPAWN_MIN_DIST = 72;
+const SPAWN_MAX_DIST = 158;
+const DESPAWN_DIST = 185;
 const PANIC_RADIUS = 24;
 const PANIC_DURATION = 10;
 const EXTRA_VEHICLE_CAP = 18;
@@ -25,7 +26,7 @@ const TRAFFIC_VEHICLE_POOL = [
   "chevettao",
   "opala",
   "skyline",
-  "moto",
+  "motoca",
   "kombi",
   "kombi",
   "caminhonete",
@@ -50,7 +51,7 @@ const HIGHWAY_VEHICLE_POOL = [
   "opala",
   "skyline",
   "uninho",
-  "moto",
+  "motoca",
   "viatura",
 ] as const;
 
@@ -370,9 +371,9 @@ export function createTrafficSystem(): System {
 
   function spawnWalker(w: GameWorld, players: Entity[]): boolean {
     const anchor = w.rng.pick(players);
-    for (let attempt = 0; attempt < 20; attempt++) {
+    for (let attempt = 0; attempt < 36; attempt++) {
       const ang = w.rng.range(0, Math.PI * 2);
-      const dist = w.rng.range(SPAWN_MIN_DIST, SPAWN_MAX_DIST);
+      const dist = w.rng.range(SPAWN_MIN_DIST, 148);
       const tx = Math.floor((anchor.t.x + Math.cos(ang) * dist) / TILE);
       const ty = Math.floor((anchor.t.y + Math.sin(ang) * dist) / TILE);
       if (tx < 4 || ty < 4 || tx >= w.map.width - 4 || ty >= w.map.height - 4) continue;
@@ -381,7 +382,7 @@ export function createTrafficSystem(): System {
 
       const wx = (tx + 0.5) * TILE;
       const wy = (ty + 0.5) * TILE;
-      if (nearestPlayerDist(players, wx, wy) < SPAWN_MIN_DIST) continue;
+      if (isInAnyPlayerView(w, players, wx, wy, "npc")) continue;
       if (obstaclesNear(w.map, wx, wy, 0.85).length > 0) continue;
 
       let crowded = false;
@@ -478,7 +479,8 @@ export function createTrafficSystem(): System {
         if (!vc.seats.every((s) => s == null)) continue;
         if (!(TRAFFIC_VEHICLE_POOL as readonly string[]).includes(vc.defId)) continue;
         const d = nearestPlayerDist(players, v.t.x, v.t.y);
-        if (d < 36 || d > SPAWN_MAX_DIST) continue;
+        if (d < VEH_SPAWN_MIN_DIST || d > SPAWN_MAX_DIST) continue;
+        if (isInAnyPlayerView(w, players, v.t.x, v.t.y, "vehicle")) continue;
         const tx = Math.floor(v.t.x / TILE);
         const ty = Math.floor(v.t.y / TILE);
         if (!isDrivable(tileOf(w.map, tx, ty))) continue;
@@ -489,7 +491,7 @@ export function createTrafficSystem(): System {
         const tx = Math.floor(v.t.x / TILE);
         const ty = Math.floor(v.t.y / TILE);
         const lane = analyzeRoadLane(w.map, tx, ty, w.rng.chance(0.5));
-        if (lane) {
+        if (lane && !isInAnyPlayerView(w, players, lane.x, lane.y, "vehicle")) {
           let blocked = false;
           for (const o of w.vehicles()) {
             if (o.id === v.id) continue;
@@ -508,16 +510,16 @@ export function createTrafficSystem(): System {
 
     // 2. Spawna um novo veículo de tráfego alinhado a uma via T.Road / T.Bridge
     const anchor = w.rng.pick(players);
-    for (let attempt = 0; attempt < 24; attempt++) {
+    for (let attempt = 0; attempt < 40; attempt++) {
       const ang = w.rng.range(0, Math.PI * 2);
-      const dist = w.rng.range(36, SPAWN_MAX_DIST);
+      const dist = w.rng.range(VEH_SPAWN_MIN_DIST, SPAWN_MAX_DIST);
       const tx = Math.floor((anchor.t.x + Math.cos(ang) * dist) / TILE);
       const ty = Math.floor((anchor.t.y + Math.sin(ang) * dist) / TILE);
       if (tx < 4 || ty < 4 || tx >= w.map.width - 4 || ty >= w.map.height - 4) continue;
 
       const lane = analyzeRoadLane(w.map, tx, ty, w.rng.chance(0.5));
       if (!lane) continue;
-      if (nearestPlayerDist(players, lane.x, lane.y) < 34) continue;
+      if (isInAnyPlayerView(w, players, lane.x, lane.y, "vehicle")) continue;
       if (!isDrivable(tileAt(w.map, lane.x + lane.dirX * 8, lane.y + lane.dirY * 8))) continue;
       if (obstaclesNear(w.map, lane.x, lane.y, 2.2).length > 0) continue;
 
@@ -1366,7 +1368,7 @@ export function createTrafficSystem(): System {
         let excess = allVehicles.length - maxAllowed;
         for (const v of removable) {
           if (excess <= 0) break;
-          if (players.length > 0 && nearestPlayerDist(players, v.t.x, v.t.y) < 30) continue;
+          if (players.length > 0 && isInAnyPlayerView(w, players, v.t.x, v.t.y, "vehicle")) continue;
           w.remove(v.id);
           excess--;
         }

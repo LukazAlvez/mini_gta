@@ -644,7 +644,10 @@ export function buildSpriteStackVehicle(
   const origColors: THREE.Color[] = [new THREE.Color(0xffffff)];
   const ownedMaterials: THREE.Material[] = [solidMat];
 
-  modelRoot.add(createContactShadowMesh(def), solidMesh);
+  if (def.kind !== "boat") {
+    modelRoot.add(createContactShadowMesh(def));
+  }
+  modelRoot.add(solidMesh);
 
   if (asset.emissiveGeo) {
     const emMat = createVoxelEmissiveMaterial(0.35);
@@ -847,7 +850,10 @@ export function applySpriteStackToVehicle(vis: VehicleVisual, loaded: LoadedSpri
   const stackMesh = new THREE.Mesh(geo, mat);
   stackMesh.castShadow = true;
   stackMesh.receiveShadow = false;
-  modelRoot.add(createContactShadowMesh(vis.def), stackMesh);
+  if (vis.def.kind !== "boat") {
+    modelRoot.add(createContactShadowMesh(vis.def));
+  }
+  modelRoot.add(stackMesh);
 
   vis.modelRoot = modelRoot;
   vis.bodyMeshes = [stackMesh];

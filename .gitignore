@@ -9,3 +9,4 @@ musicas/*
 !musicas/LEIA-ME.txt
 sons/*.zip
 steam_appid.txt
+save.json

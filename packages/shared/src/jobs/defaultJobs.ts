@@ -78,17 +78,18 @@ export const caminhoneiroJob = registerJob({
   id: "caminhoneiro",
   name: "Caminhoneiro",
   icon: "🚛",
-  description: "Pegue o caminhão e transporte carga pesada pelas rodovias e municípios.",
+  description: "Vá até o Armazém do Porto Sul pegar o caminhão e transporte carga pesada pelas rodovias.",
   vehicleDefId: "caminhao",
   vehicleColor: "#1d4ed8",
   payPerStop: 260,
   completionBonus: 220,
   stopCount: 2,
   requireVehicle: true,
+  depotZoneId: "armazem",
+  depotLabel: "Armazém do Porto Sul",
   actionLabel: "Descarregar carga",
   generateStops(world, startX, startY) {
     const zoneIds = [
-      "armazem",
       "posto_br153",
       "porto_nacional",
       "paraiso",
@@ -133,6 +134,17 @@ export const caminhoneiroJob = registerJob({
       });
       if (chosen.length >= 2) break;
     }
+    if (chosen.length === 0) {
+      const fallback = sampleUniqueSpawns(world, startX, startY, 2, 120, 900, 100);
+      for (const pt of fallback) {
+        chosen.push({
+          x: pt.x,
+          y: pt.y,
+          label: `Entregar carga · ${locate(world.map, pt.x, pt.y)}`,
+          reward: 260,
+        });
+      }
+    }
     return chosen;
   },
 });
@@ -141,13 +153,15 @@ export const ifoodJob = registerJob({
   id: "ifood",
   name: "Entregador iFood",
   icon: "🛵",
-  description: "Entregas rápidas de moto com bônus em dinheiro para quem chega dentro do tempo.",
-  vehicleDefId: "moto",
+  description: "Vá até a Feira Coberta Central pegar a Motoca e faça entregas rápidas com bônus de tempo.",
+  vehicleDefId: "motoca",
   vehicleColor: "#e11d48",
   payPerStop: 85,
   completionBonus: 120,
   stopCount: 4,
   requireVehicle: true,
+  depotZoneId: "feira",
+  depotLabel: "Feira Coberta Central",
   actionLabel: "Entregar pedido",
   generateStops(world, startX, startY) {
     const pts = sampleUniqueSpawns(world, startX, startY, 4, 60, 380, 45);
@@ -170,13 +184,15 @@ export const carteiroJob = registerJob({
   id: "carteiro",
   name: "Carteiro",
   icon: "📮",
-  description: "Dirija a Kombi dos Correios entregando encomendas em rota pelos bairros.",
+  description: "Vá até a Praça dos Girassóis pegar a Kombi dos Correios e entregue encomendas pelos bairros.",
   vehicleDefId: "kombi",
   vehicleColor: "#facc15",
   payPerStop: 70,
   completionBonus: 110,
   stopCount: 5,
   requireVehicle: true,
+  depotZoneId: "praca_girassois",
+  depotLabel: "Praça dos Girassóis",
   actionLabel: "Entregar correspondência",
   generateStops(world, startX, startY) {
     const pts = sampleUniqueSpawns(world, startX, startY, 5, 45, 320, 36);
@@ -197,13 +213,15 @@ export const lixeiroJob = registerJob({
   id: "lixeiro",
   name: "Lixeiro",
   icon: "♻️",
-  description: "Opere o caminhão de coleta e recolha sacos e caçambas pelas ruas da cidade.",
+  description: "Vá até a Oficina do Seu Raimundo pegar o caminhão de coleta e recolha lixo pela cidade.",
   vehicleDefId: "caminhao",
   vehicleColor: "#16a34a",
   payPerStop: 80,
   completionBonus: 130,
   stopCount: 5,
   requireVehicle: true,
+  depotZoneId: "oficina",
+  depotLabel: "Oficina do Seu Raimundo",
   actionLabel: "Coletar caçamba",
   generateStops(world, startX, startY) {
     const nearbyTrash = world.map.trash

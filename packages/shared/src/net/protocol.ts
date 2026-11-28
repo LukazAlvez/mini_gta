@@ -21,14 +21,17 @@ export interface InputMsg {
 }
 
 export interface JoinProfile {
+  hasSave?: boolean;
   money?: number;
   weapons?: string[];
   armor?: number;
   hp?: number;
   bagId?: string;
-  inventory?: { itemId: string; qty: number }[];
+  inventory?: { itemId: string; qty: number; ammo?: number }[];
   weaponIdx?: number;
   pos?: { x: number; y: number; rot: number; seed: number };
+  ownedHouses?: string[];
+  ownedVehicles?: string[];
 }
 
 export type ShopKind = "oficina" | "armas" | "comida" | "mercado" | "ilicito" | "concessionaria";
@@ -184,6 +187,7 @@ export interface ActiveJobState {
   jobId: string;
   title: string;
   icon: string;
+  phase?: "pickup_vehicle" | "route";
   stopIndex: number;
   totalStops: number;
   stopLabel: string;

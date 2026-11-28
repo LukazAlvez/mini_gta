@@ -144,8 +144,8 @@ export function createCollisionSystem(): System {
             a.vel.x -= bestNx * jImp * ia; a.vel.y -= bestNy * jImp * ia;
             b.vel.x += bestNx * jImp * ib; b.vel.y += bestNy * jImp * ib;
             const impact = -rv;
-            if (impact > 5) {
-              const dmg = (impact - 5) * 4;
+            if (impact > 7.5) {
+              const dmg = (impact - 7.5) * 2;
               w.damage(a.id, dmg * (mb / (ma + mb)) * 2, b.vehicle!.seats[0], "crash");
               w.damage(b.id, dmg * (ma / (ma + mb)) * 2, a.vehicle!.seats[0], "crash");
               w.emitNet({ type: "crash", x: hitX, y: hitY, force: impact });

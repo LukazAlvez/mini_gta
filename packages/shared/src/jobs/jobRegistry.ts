@@ -20,6 +20,8 @@ export interface JobDef {
   completionBonus: number;
   stopCount: number;
   requireVehicle: boolean;
+  depotZoneId?: string;
+  depotLabel?: string;
   actionLabel: string;
   generateStops(world: GameWorld, startX: number, startY: number): JobRouteStop[];
 }
@@ -55,6 +57,9 @@ export class JobRegistry {
       payPerStop: j.payPerStop,
       completionBonus: j.completionBonus,
       stopCount: j.stopCount,
+      requireVehicle: j.requireVehicle,
+      depotZoneId: j.depotZoneId,
+      depotLabel: j.depotLabel,
     }));
   }
 }

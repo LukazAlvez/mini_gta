@@ -138,8 +138,12 @@ export class GameWorld {
       return false;
     }
     let finalAmount = amount;
-    if (target.vehicle?.armored && cause === "bullet") {
-      finalAmount *= 0.55;
+    if (target.vehicle) {
+      // Resistência base reforçada para todos os veículos (lataria absorve mais danos gerais)
+      finalAmount *= 0.65;
+      if (target.vehicle.armored && cause === "bullet") {
+        finalAmount *= 0.55;
+      }
     }
     if (target.character && target.character.armor > 0 && cause !== "crash") {
       const absorbed = Math.min(target.character.armor, finalAmount * 0.7);

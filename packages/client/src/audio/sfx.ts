@@ -1,13 +1,231 @@
 import { SectorAmbience } from "./ambience";
 
+export type EngineCategory =
+  | "popular"
+  | "aircooled"
+  | "muscle"
+  | "sport"
+  | "pickup"
+  | "heavy"
+  | "moto"
+  | "boat";
+
+export interface EngineAudioParams {
+  speed: number;
+  maxSpeed: number;
+  kind: "car" | "moto" | "boat";
+  model?: string;
+  defId?: string;
+  gear?: string;
+  rpmRatio?: number;
+  boosting?: boolean;
+}
+
+interface EnginePreset {
+  oscType: OscillatorType;
+  subType: OscillatorType;
+  harmType: OscillatorType;
+  idleFreq: number;
+  maxFreq: number;
+  harmMul: number;
+  oscGain: number;
+  subGain: number;
+  harmGain: number;
+  cutoffIdle: number;
+  cutoffSpan: number;
+  q: number;
+  volBase: number;
+  volSpan: number;
+  idlePulseHz: number;
+  idlePulseAmp: number;
+  turbo?: boolean;
+  dieselAir?: boolean;
+}
+
+const ENGINE_PRESETS: Record<EngineCategory, EnginePreset> = {
+  popular: {
+    oscType: "sawtooth",
+    subType: "triangle",
+    harmType: "triangle",
+    idleFreq: 48,
+    maxFreq: 132,
+    harmMul: 2.0,
+    oscGain: 0.55,
+    subGain: 0.65,
+    harmGain: 0.22,
+    cutoffIdle: 280,
+    cutoffSpan: 420,
+    q: 1.6,
+    volBase: 0.14,
+    volSpan: 0.11,
+    idlePulseHz: 24,
+    idlePulseAmp: 1.1,
+  },
+  aircooled: {
+    oscType: "square",
+    subType: "triangle",
+    harmType: "triangle",
+    idleFreq: 40,
+    maxFreq: 108,
+    harmMul: 1.5,
+    oscGain: 0.45,
+    subGain: 0.85,
+    harmGain: 0.26,
+    cutoffIdle: 230,
+    cutoffSpan: 310,
+    q: 2.2,
+    volBase: 0.14,
+    volSpan: 0.10,
+    idlePulseHz: 26,
+    idlePulseAmp: 2.6,
+  },
+  muscle: {
+    oscType: "sawtooth",
+    subType: "sawtooth",
+    harmType: "sawtooth",
+    idleFreq: 36,
+    maxFreq: 104,
+    harmMul: 1.5,
+    oscGain: 0.58,
+    subGain: 0.92,
+    harmGain: 0.34,
+    cutoffIdle: 220,
+    cutoffSpan: 460,
+    q: 2.1,
+    volBase: 0.16,
+    volSpan: 0.12,
+    idlePulseHz: 20,
+    idlePulseAmp: 2.1,
+  },
+  sport: {
+    oscType: "sawtooth",
+    subType: "triangle",
+    harmType: "sawtooth",
+    idleFreq: 54,
+    maxFreq: 168,
+    harmMul: 2.0,
+    oscGain: 0.55,
+    subGain: 0.58,
+    harmGain: 0.32,
+    cutoffIdle: 340,
+    cutoffSpan: 680,
+    q: 1.8,
+    volBase: 0.15,
+    volSpan: 0.12,
+    idlePulseHz: 28,
+    idlePulseAmp: 0.9,
+    turbo: true,
+  },
+  pickup: {
+    oscType: "sawtooth",
+    subType: "triangle",
+    harmType: "triangle",
+    idleFreq: 40,
+    maxFreq: 112,
+    harmMul: 1.5,
+    oscGain: 0.54,
+    subGain: 0.88,
+    harmGain: 0.24,
+    cutoffIdle: 240,
+    cutoffSpan: 360,
+    q: 1.7,
+    volBase: 0.15,
+    volSpan: 0.11,
+    idlePulseHz: 21,
+    idlePulseAmp: 1.4,
+  },
+  heavy: {
+    oscType: "sawtooth",
+    subType: "square",
+    harmType: "triangle",
+    idleFreq: 28,
+    maxFreq: 76,
+    harmMul: 1.5,
+    oscGain: 0.52,
+    subGain: 0.95,
+    harmGain: 0.20,
+    cutoffIdle: 175,
+    cutoffSpan: 240,
+    q: 2.0,
+    volBase: 0.16,
+    volSpan: 0.11,
+    idlePulseHz: 17,
+    idlePulseAmp: 1.8,
+    dieselAir: true,
+  },
+  moto: {
+    oscType: "sawtooth",
+    subType: "triangle",
+    harmType: "sawtooth",
+    idleFreq: 76,
+    maxFreq: 215,
+    harmMul: 2.0,
+    oscGain: 0.58,
+    subGain: 0.45,
+    harmGain: 0.35,
+    cutoffIdle: 420,
+    cutoffSpan: 720,
+    q: 1.9,
+    volBase: 0.14,
+    volSpan: 0.12,
+    idlePulseHz: 30,
+    idlePulseAmp: 1.6,
+  },
+  boat: {
+    oscType: "sawtooth",
+    subType: "triangle",
+    harmType: "triangle",
+    idleFreq: 52,
+    maxFreq: 155,
+    harmMul: 2.0,
+    oscGain: 0.55,
+    subGain: 0.72,
+    harmGain: 0.25,
+    cutoffIdle: 310,
+    cutoffSpan: 440,
+    q: 1.5,
+    volBase: 0.15,
+    volSpan: 0.11,
+    idlePulseHz: 22,
+    idlePulseAmp: 1.2,
+  },
+};
+
+/** Mapeia modelo/tipo do veículo para sua categoria acústica de motor. */
+export function resolveEngineCategory(kind: "car" | "moto" | "boat", model?: string, defId?: string): EngineCategory {
+  if (kind === "boat") return "boat";
+  if (kind === "moto") return "moto";
+  const m = model ?? "";
+  const id = defId ?? "";
+  if (m === "fusca" || m === "kombi" || id === "fuskinha" || id === "kombi") return "aircooled";
+  if (m === "opala" || id === "opala") return "muscle";
+  if (m === "skyline" || id === "skyline") return "sport";
+  if (m === "caminhonete" || id === "caminhonete") return "pickup";
+  if (m === "caminhao" || m === "carreta" || m === "guincho" || m === "trator" || m === "empilhadeira") {
+    return "heavy";
+  }
+  return "popular";
+}
+
 /** Sintetizador procedural de áudio (Web Audio API) — zero assets externos + suporte a sons/ambiente MP3. */
 export class Sfx {
   readonly sectorAmbience = new SectorAmbience();
   private ctx: AudioContext | null = null;
   private noiseBuf: AudioBuffer | null = null;
   private engineOsc: OscillatorNode | null = null;
+  private engineSubOsc: OscillatorNode | null = null;
+  private engineHarmOsc: OscillatorNode | null = null;
+  private engineOscGain: GainNode | null = null;
+  private engineSubGain: GainNode | null = null;
+  private engineHarmGain: GainNode | null = null;
+  private engineTurboOsc: OscillatorNode | null = null;
+  private engineTurboGain: GainNode | null = null;
   private engineGain: GainNode | null = null;
   private engineFilter: BiquadFilterNode | null = null;
+  private lastEngineCategory: EngineCategory | null = null;
+  private lastEngineGear = "N";
+  private lastGearShiftAt = 0;
+  private engineShiftDipUntil = 0;
   private rainSrc: AudioBufferSourceNode | null = null;
   private rainFilter: BiquadFilterNode | null = null;
   private rainGain: GainNode | null = null;
@@ -34,6 +252,7 @@ export class Sfx {
   private lastSlashAt = 0;
   private activeVoices = 0;
   private muted = false;
+  private engineVolume = 0.85;
   private rawSoundData = new Map<string, ArrayBuffer>();
   private customBuffers = new Map<string, AudioBuffer>();
   private customCount = 0;
@@ -144,6 +363,7 @@ export class Sfx {
         const now = this.ctx.currentTime;
         for (const g of [
           this.engineGain,
+          this.engineTurboGain,
           this.rainGain,
           this.skidGain,
           this.sirenGain,
@@ -164,6 +384,22 @@ export class Sfx {
 
   isMuted(): boolean {
     return this.muted;
+  }
+
+  setEngineVolume(volume: number) {
+    this.engineVolume = Math.max(0, Math.min(1, volume));
+    if (this.ctx && this.engineGain) {
+      // Se estiver mutado ou sem som, o setEngine cuidará, mas se já estiver tocando, podemos atualizar de imediato
+      if (this.muted || this.engineVolume <= 0.001) {
+        const now = this.ctx.currentTime;
+        this.engineGain.gain.setTargetAtTime(0, now, 0.05);
+        if (this.engineTurboGain) this.engineTurboGain.gain.setTargetAtTime(0, now, 0.05);
+      }
+    }
+  }
+
+  getEngineVolume(): number {
+    return this.engineVolume;
   }
 
   private gainFor(dist: number, maxDist = 48): number {
@@ -618,33 +854,165 @@ export class Sfx {
     }
   }
 
-  setEngine(active: boolean, speedRatio: number, kind: "car" | "moto" | "boat") {
+  private playGearShift(category: EngineCategory, upshift: boolean, boosting: boolean) {
+    if (this.muted || !this.ctx || this.ctx.state !== "running") return;
+    if (upshift) {
+      if (category === "sport" || boosting) {
+        this.playNoise(0.11, 2500, "bandpass", 0.08, 0, 2.4);
+        this.playNoise(0.045, 220, "lowpass", 0.07, 0.015);
+      } else if (category === "heavy") {
+        this.playNoise(0.13, 1300, "bandpass", 0.075, 0, 1.8);
+      } else {
+        this.playNoise(0.035, 620, "bandpass", 0.045, 0, 2.0);
+      }
+    } else {
+      this.playNoise(0.025, 480, "bandpass", 0.03, 0, 1.8);
+    }
+  }
+
+  setEngine(active: boolean, params?: EngineAudioParams) {
     if (!this.ctx || this.ctx.state !== "running") return;
-    if (!this.engineOsc || !this.engineGain || !this.engineFilter) {
-      if (!active || this.muted) return;
+    if (!active || !params) {
+      const now = this.ctx.currentTime;
+      if (this.engineGain) this.engineGain.gain.setTargetAtTime(0, now, 0.06);
+      if (this.engineTurboGain) this.engineTurboGain.gain.setTargetAtTime(0, now, 0.06);
+      this.lastEngineGear = "N";
+      this.engineShiftDipUntil = 0;
+      return;
+    }
+
+    if (
+      !this.engineOsc ||
+      !this.engineSubOsc ||
+      !this.engineHarmOsc ||
+      !this.engineOscGain ||
+      !this.engineSubGain ||
+      !this.engineHarmGain ||
+      !this.engineTurboOsc ||
+      !this.engineTurboGain ||
+      !this.engineGain ||
+      !this.engineFilter
+    ) {
+      if (this.muted) return;
       const osc = this.ctx.createOscillator();
-      osc.type = "triangle";
+      const oscGain = this.ctx.createGain();
+      oscGain.gain.value = 0.55;
+
+      const subOsc = this.ctx.createOscillator();
+      const subGain = this.ctx.createGain();
+      subGain.gain.value = 0.7;
+
+      const harmOsc = this.ctx.createOscillator();
+      const harmGain = this.ctx.createGain();
+      harmGain.gain.value = 0.25;
+
       const filter = this.ctx.createBiquadFilter();
       filter.type = "lowpass";
-      filter.frequency.value = 220;
+      filter.frequency.value = 280;
+      filter.Q.value = 1.6;
+
       const gain = this.ctx.createGain();
       gain.gain.value = 0;
-      osc.connect(filter).connect(gain).connect(this.ctx.destination);
+
+      osc.connect(oscGain).connect(filter);
+      subOsc.connect(subGain).connect(filter);
+      harmOsc.connect(harmGain).connect(filter);
+      filter.connect(gain).connect(this.ctx.destination);
+
+      const turboOsc = this.ctx.createOscillator();
+      turboOsc.type = "sine";
+      const turboGain = this.ctx.createGain();
+      turboGain.gain.value = 0;
+      turboOsc.connect(turboGain).connect(this.ctx.destination);
+
       osc.start();
+      subOsc.start();
+      harmOsc.start();
+      turboOsc.start();
+
       this.engineOsc = osc;
+      this.engineSubOsc = subOsc;
+      this.engineHarmOsc = harmOsc;
+      this.engineOscGain = oscGain;
+      this.engineSubGain = subGain;
+      this.engineHarmGain = harmGain;
+      this.engineTurboOsc = turboOsc;
+      this.engineTurboGain = turboGain;
       this.engineFilter = filter;
       this.engineGain = gain;
     }
+
     const now = this.ctx.currentTime;
-    const isMoto = kind === "moto";
-    const isBoat = kind === "boat";
-    const base = isMoto ? 68 : isBoat ? 52 : 44;
-    const span = isMoto ? 95 : isBoat ? 105 : 68;
-    const freq = base + Math.min(1.25, Math.abs(speedRatio)) * span;
-    this.engineFilter.frequency.setTargetAtTime(isMoto ? 280 : isBoat ? 300 : 230, now, 0.08);
-    this.engineOsc.frequency.setTargetAtTime(freq, now, 0.06);
-    const vol = isBoat ? 0.05 : 0.04;
-    this.engineGain.gain.setTargetAtTime(active && !this.muted ? vol : 0, now, 0.08);
+    const category = resolveEngineCategory(params.kind, params.model, params.defId);
+    const preset = ENGINE_PRESETS[category];
+    const gear = params.gear ?? "N";
+
+    if (category !== this.lastEngineCategory) {
+      this.lastEngineCategory = category;
+      this.engineOsc.type = preset.oscType;
+      this.engineSubOsc.type = preset.subType;
+      this.engineHarmOsc.type = preset.harmType;
+      this.engineOscGain.gain.setTargetAtTime(preset.oscGain, now, 0.04);
+      this.engineSubGain.gain.setTargetAtTime(preset.subGain, now, 0.04);
+      this.engineHarmGain.gain.setTargetAtTime(preset.harmGain, now, 0.04);
+      this.engineFilter.Q.setTargetAtTime(preset.q, now, 0.04);
+      this.lastEngineGear = gear;
+    }
+
+    if (category !== "boat" && gear !== this.lastEngineGear && now - this.lastGearShiftAt > 0.18) {
+      const prevNum = /^[1-6]$/.test(this.lastEngineGear) ? Number(this.lastEngineGear) : 0;
+      const nextNum = /^[1-6]$/.test(gear) ? Number(gear) : 0;
+      if (prevNum > 0 && nextNum > 0) {
+        if (nextNum > prevNum) {
+          this.engineShiftDipUntil = now + 0.085;
+          this.playGearShift(category, true, !!params.boosting);
+        } else if (nextNum < prevNum) {
+          this.playGearShift(category, false, !!params.boosting);
+        }
+        this.lastGearShiftAt = now;
+      }
+      this.lastEngineGear = gear;
+    } else if (category === "boat") {
+      this.lastEngineGear = gear;
+    }
+
+    const fallbackRatio = params.maxSpeed > 0 ? Math.min(1, Math.abs(params.speed) / params.maxSpeed) : 0;
+    const rawRpm = params.rpmRatio != null ? params.rpmRatio : 0.14 + fallbackRatio * 0.84;
+    const rpm = Math.max(0.12, Math.min(1.12, rawRpm + (params.boosting ? 0.12 : 0)));
+
+    const isIdle = gear === "N" || Math.abs(params.speed) < 0.8;
+    const pulse = isIdle ? Math.sin(now * preset.idlePulseHz) * preset.idlePulseAmp : 0;
+
+    const shiftActive = now < this.engineShiftDipUntil;
+    const gearMult =
+      category === "boat" || gear === "N" || gear === "D"
+        ? 1
+        : gear === "R"
+          ? 1.05
+          : 0.92 + Math.max(0, Number(gear) - 1) * 0.045;
+
+    const baseFreq = (preset.idleFreq + rpm * (preset.maxFreq - preset.idleFreq)) * gearMult;
+    const freq = Math.max(18, baseFreq + pulse);
+    const harmMul = gear === "R" ? 2.6 : preset.harmMul;
+    const harmBoost = gear === "R" ? preset.harmGain * 1.35 : preset.harmGain;
+
+    const cutoffBase = preset.cutoffIdle + rpm * preset.cutoffSpan;
+    const cutoff = shiftActive ? cutoffBase * 0.65 : cutoffBase;
+    const volRaw = (preset.volBase + Math.min(1, rpm) * preset.volSpan + (params.boosting ? 0.03 : 0)) * this.engineVolume;
+    const vol = shiftActive ? volRaw * 0.55 : volRaw;
+
+    this.engineFilter.frequency.setTargetAtTime(cutoff, now, 0.055);
+    this.engineOsc.frequency.setTargetAtTime(freq, now, 0.045);
+    this.engineSubOsc.frequency.setTargetAtTime(freq * 0.5, now, 0.045);
+    this.engineHarmOsc.frequency.setTargetAtTime(freq * harmMul, now, 0.045);
+    this.engineHarmGain.gain.setTargetAtTime(harmBoost, now, 0.05);
+    this.engineGain.gain.setTargetAtTime(!this.muted && this.engineVolume > 0.001 ? vol : 0, now, 0.05);
+
+    const turboActive = (preset.turbo || !!params.boosting) && rpm > 0.45 && !this.muted && this.engineVolume > 0.001 && !shiftActive;
+    const turboFreq = 900 + rpm * 1700;
+    const turboVol = turboActive ? Math.min(0.045, (rpm - 0.45) * 0.075 + (params.boosting ? 0.015 : 0)) * this.engineVolume : 0;
+    this.engineTurboOsc.frequency.setTargetAtTime(turboFreq, now, 0.06);
+    this.engineTurboGain.gain.setTargetAtTime(turboVol, now, 0.06);
   }
 
   /** Som metálico de porta de enrolar subindo na entrada da oficina. */
