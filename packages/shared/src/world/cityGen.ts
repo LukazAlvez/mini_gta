@@ -3190,6 +3190,161 @@ export function locate(map: CityMap, wx: number, wy: number): string {
   return "Interior do Capim Dourado";
 }
 
+function slugifySectorName(raw: string): string {
+  return raw
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+}
+
+/**
+ * Retorna chaves candidatas de som ambiente (da mais específica à mais genérica)
+ * para a posição/setor atual do jogador, incluindo variação noturna e fallback.
+ */
+export function getAmbientSectorCandidates(
+  map: CityMap,
+  wx: number,
+  wy: number,
+  interiorId?: string | null,
+  nightFactor = 0,
+): string[] {
+  const base: string[] = [];
+  const pushUnique = (k: string) => {
+    const clean = slugifySectorName(k);
+    if (clean && !base.includes(clean)) base.push(clean);
+  };
+
+  if (interiorId) {
+    if (interiorId === "oficina") {
+      pushUnique("oficina");
+      pushUnique("interior");
+      pushUnique("industrial");
+    } else if (interiorId === "boutique") {
+      pushUnique("boutique");
+      pushUnique("loja");
+      pushUnique("interior");
+      pushUnique("comercio");
+    } else if (interiorId === "concessionaria") {
+      pushUnique("concessionaria");
+      pushUnique("loja");
+      pushUnique("interior");
+      pushUnique("comercio");
+    } else if (interiorId === "armas") {
+      pushUnique("loja_armas");
+      pushUnique("armas");
+      pushUnique("loja");
+      pushUnique("interior");
+    } else if (interiorId === "mercado") {
+      pushUnique("feira");
+      pushUnique("mercado");
+      pushUnique("comercio");
+      pushUnique("interior");
+    } else if (interiorId.startsWith("casa_")) {
+      pushUnique(interiorId);
+      pushUnique("casa");
+      pushUnique("interior");
+      pushUnique("residencial");
+    } else {
+      pushUnique(interiorId);
+      pushUnique("interior");
+    }
+  } else {
+    for (const z of map.zones) {
+      if (wx >= z.x && wy >= z.y && wx < z.x + z.w && wy < z.y + z.h) {
+        pushUnique(z.id);
+        pushUnique(z.name);
+        if (z.id === "feira") pushUnique("comercio");
+        else if (z.id === "oficina") pushUnique("industrial");
+        else if (z.id === "armazem") {
+          pushUnique("porto");
+          pushUnique("industrial");
+        } else if (z.id === "orla_graciosa") {
+          pushUnique("praia");
+          pushUnique("orla");
+        } else if (z.id === "parque_cesamar") {
+          pushUnique("parque");
+          pushUnique("mata");
+        } else if (z.id === "praca_girassois") {
+          pushUnique("praca");
+          pushUnique("centro");
+        }
+      }
+    }
+
+    const t = tileAt(map, wx, wy);
+    if (t === T.Water) {
+      pushUnique("agua");
+      pushUnique("oceano");
+      pushUnique("mar");
+    } else if (t === T.Sand) {
+      pushUnique("praia");
+      pushUnique("orla");
+    } else if (t === T.Serra) {
+      pushUnique("serra");
+      pushUnique("mata");
+    }
+
+    const tx = wx / TILE;
+    const ty = wy / TILE;
+    let matchedDistrict = false;
+    for (const d of map.districts) {
+      if (tx >= d.x0 && ty >= d.y0 && tx < d.x1 && ty < d.y1) {
+        matchedDistrict = true;
+        pushUnique(d.name);
+        pushUnique(d.kind);
+        if (d.kind === "centro") pushUnique("cidade");
+        else if (d.kind === "orla") pushUnique("praia");
+        else if (d.kind === "periferia") {
+          pushUnique("quebrada");
+          pushUnique("favela");
+        } else if (d.kind === "industrial") pushUnique("porto");
+        else if (d.kind === "mata") {
+          pushUnique("floresta");
+          pushUnique("cerrado");
+        } else if (d.kind === "rural") {
+          pushUnique("fazenda");
+          pushUnique("campo");
+          pushUnique("sertao");
+        } else if (d.kind === "oceano") {
+          pushUnique("agua");
+          pushUnique("mar");
+        }
+        break;
+      }
+    }
+
+    if (!matchedDistrict) {
+      if (t === T.Road || t === T.Bridge) {
+        pushUnique("rodovia");
+        pushUnique("estrada");
+      } else if (t === T.Dirt) {
+        pushUnique("rural");
+        pushUnique("fazenda");
+        pushUnique("estrada");
+      } else {
+        pushUnique("rural");
+        pushUnique("cerrado");
+      }
+    }
+  }
+
+  const out: string[] = [];
+  const pushOut = (k: string) => {
+    if (k && !out.includes(k)) out.push(k);
+  };
+  const isNight = nightFactor >= 0.55;
+  for (const k of base) {
+    if (isNight) pushOut(`${k}_noite`);
+    pushOut(k);
+  }
+  if (isNight) pushOut("noite");
+  pushOut("geral");
+  pushOut("padrao");
+  return out;
+}
+
 export function findZone(map: CityMap, id: string): Zone | undefined {
   return map.zones.find((z) => z.id === id);
 }

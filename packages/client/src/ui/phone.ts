@@ -14,6 +14,7 @@ import {
   type ContentRegistry,
   type MissionState,
   type PlayerInfo,
+  type SteamStatusResponse,
   type VehicleDef,
 } from "@cc/shared";
 import type { Waypoint } from "./fullMap";
@@ -64,7 +65,17 @@ export interface PhoneCallbacks {
   onRefreshTextures?(): Promise<number>;
   getCustomSoundCount?(): number;
   onRefreshSounds?(): Promise<number>;
+  getAmbienceVolume?(): number;
+  onSetAmbienceVolume?(volume: number): void;
+  getAmbienceSectorCount?(): number;
+  onRefreshAmbience?(): Promise<number>;
   onClearAutosave?(): void;
+  getSteamStatus?(): SteamStatusResponse | null;
+  onSteamRefresh?(): Promise<SteamStatusResponse>;
+  onSteamHost?(): Promise<SteamStatusResponse>;
+  onSteamJoin?(code: string): Promise<SteamStatusResponse>;
+  onSteamLeave?(): Promise<SteamStatusResponse>;
+  onSteamInvite?(): Promise<void>;
 }
 
 export interface PhoneWeatherInfo {
@@ -217,6 +228,15 @@ export class PhoneUI {
   // Players dynamic nodes
   private playersCountEl: HTMLSpanElement;
   private playersListEl: HTMLDivElement;
+  private steamCardEl!: HTMLDivElement;
+  private steamStatusLineEl!: HTMLDivElement;
+  private steamCodeBadgeEl!: HTMLDivElement;
+  private steamCodeInputEl!: HTMLInputElement;
+  private steamJoinRowEl!: HTMLDivElement;
+  private steamHostBtn!: HTMLButtonElement;
+  private steamCopyBtn!: HTMLButtonElement;
+  private steamInviteBtn!: HTMLButtonElement;
+  private steamLeaveBtn!: HTMLButtonElement;
 
   // Settings dynamic nodes
   private muteBtn: HTMLButtonElement;
@@ -365,7 +385,7 @@ export class PhoneUI {
         onClick: () => this.navigate("weather"),
       },
       {
-        label: "Galera LAN",
+        label: "Galera & Steam",
         icon: "👥",
         cls: "app-players",
         badge: this.playersBadgeEl,
@@ -652,17 +672,148 @@ export class PhoneUI {
     weatherScroll.append(weatherHero, weatherChangeLabel, weatherGrid);
     weatherView.append(weatherScroll);
 
-    // 5. App Galera LAN
+    // 5. App Galera & Steam
     const playersView = document.createElement("div");
     playersView.className = "phone-view phone-app-page hidden";
     this.playersCountEl = document.createElement("span");
     this.playersCountEl.className = "phone-header-pill";
     this.playersCountEl.textContent = "0/4";
-    playersView.append(this.makeAppHeader("👥 GALERA LAN", this.playersCountEl));
+    playersView.append(this.makeAppHeader("👥 GALERA & STEAM", this.playersCountEl));
+
+    const playersScroll = document.createElement("div");
+    playersScroll.className = "phone-scroll";
+
+    this.steamCardEl = document.createElement("div");
+    this.steamCardEl.className = "phone-setting-card";
+    const steamTitle = document.createElement("div");
+    steamTitle.className = "phone-section-label";
+    steamTitle.textContent = "🌐 Steam Online (Spacewar 480)";
+    this.steamStatusLineEl = document.createElement("div");
+    this.steamStatusLineEl.className = "phone-player-stats";
+    this.steamStatusLineEl.textContent = "Verificando Steam...";
+    this.steamCodeBadgeEl = document.createElement("div");
+    this.steamCodeBadgeEl.className = "phone-row-title hidden";
+    this.steamCodeBadgeEl.style.color = "#f9c80e";
+
+    this.steamHostBtn = document.createElement("button");
+    this.steamHostBtn.type = "button";
+    this.steamHostBtn.className = "phone-mute-btn";
+    this.steamHostBtn.textContent = "📡 Abrir Sala Online (Steam)";
+    this.steamHostBtn.addEventListener("click", async () => {
+      if (!this.cb.onSteamHost) return;
+      this.cb.onBeep();
+      this.steamHostBtn.disabled = true;
+      try {
+        const st = await this.cb.onSteamHost();
+        this.renderSteamCard(st);
+        this.showToast(st.lobbyCode ? `Sala criada: ${st.lobbyCode}` : "Sala online criada!");
+      } catch (err) {
+        this.showToast(err instanceof Error ? err.message : "Erro ao criar sala Steam.");
+      } finally {
+        this.steamHostBtn.disabled = false;
+      }
+    });
+
+    this.steamCopyBtn = document.createElement("button");
+    this.steamCopyBtn.type = "button";
+    this.steamCopyBtn.className = "phone-mute-btn hidden";
+    this.steamCopyBtn.textContent = "📋 Copiar Código da Sala";
+    this.steamCopyBtn.addEventListener("click", async () => {
+      const code = this.cb.getSteamStatus?.()?.lobbyCode;
+      if (!code) return;
+      this.cb.onBeep();
+      try {
+        await navigator.clipboard.writeText(code);
+        this.showToast(`Código ${code} copiado!`);
+      } catch {
+        this.showToast(`Código: ${code}`);
+      }
+    });
+
+    this.steamInviteBtn = document.createElement("button");
+    this.steamInviteBtn.type = "button";
+    this.steamInviteBtn.className = "phone-mute-btn hidden";
+    this.steamInviteBtn.textContent = "🎮 Convidar pela Steam";
+    this.steamInviteBtn.addEventListener("click", async () => {
+      if (!this.cb.onSteamInvite) return;
+      this.cb.onBeep();
+      try {
+        await this.cb.onSteamInvite();
+        this.showToast("Overlay de convite aberto na Steam!");
+      } catch (err) {
+        this.showToast(err instanceof Error ? err.message : "Não foi possível abrir o convite.");
+      }
+    });
+
+    this.steamJoinRowEl = document.createElement("div");
+    this.steamJoinRowEl.className = "phone-seed-row";
+    this.steamCodeInputEl = document.createElement("input");
+    this.steamCodeInputEl.type = "text";
+    this.steamCodeInputEl.className = "phone-seed-input";
+    this.steamCodeInputEl.placeholder = "Código CD-XXXX";
+    this.steamCodeInputEl.maxLength = 64;
+    const steamJoinBtn = document.createElement("button");
+    steamJoinBtn.type = "button";
+    steamJoinBtn.className = "phone-seed-btn";
+    steamJoinBtn.textContent = "Entrar";
+    steamJoinBtn.addEventListener("click", async () => {
+      if (!this.cb.onSteamJoin) return;
+      const code = this.steamCodeInputEl.value.trim();
+      if (!code) {
+        this.showToast("Digite o código da sala.");
+        return;
+      }
+      this.cb.onBeep();
+      steamJoinBtn.disabled = true;
+      try {
+        const st = await this.cb.onSteamJoin(code);
+        this.renderSteamCard(st);
+        this.showToast(`Conectado à sala ${st.lobbyCode ?? ""}!`);
+        this.close();
+      } catch (err) {
+        this.showToast(err instanceof Error ? err.message : "Falha ao entrar na sala.");
+      } finally {
+        steamJoinBtn.disabled = false;
+      }
+    });
+    this.steamJoinRowEl.append(this.steamCodeInputEl, steamJoinBtn);
+
+    this.steamLeaveBtn = document.createElement("button");
+    this.steamLeaveBtn.type = "button";
+    this.steamLeaveBtn.className = "phone-row-btn danger hidden";
+    this.steamLeaveBtn.textContent = "✕ Sair da Sala Online";
+    this.steamLeaveBtn.addEventListener("click", async () => {
+      if (!this.cb.onSteamLeave) return;
+      this.cb.onBeep();
+      this.steamLeaveBtn.disabled = true;
+      try {
+        const st = await this.cb.onSteamLeave();
+        this.renderSteamCard(st);
+        this.showToast("Voltou para sala local/LAN.");
+      } catch (err) {
+        this.showToast(err instanceof Error ? err.message : "Erro ao sair da sala.");
+      } finally {
+        this.steamLeaveBtn.disabled = false;
+      }
+    });
+
+    this.steamCardEl.append(
+      steamTitle,
+      this.steamStatusLineEl,
+      this.steamCodeBadgeEl,
+      this.steamHostBtn,
+      this.steamCopyBtn,
+      this.steamInviteBtn,
+      this.steamJoinRowEl,
+      this.steamLeaveBtn,
+    );
 
     this.playersListEl = document.createElement("div");
-    this.playersListEl.className = "phone-scroll";
-    playersView.append(this.playersListEl);
+    this.playersListEl.style.display = "flex";
+    this.playersListEl.style.flexDirection = "column";
+    this.playersListEl.style.gap = "7px";
+    playersScroll.append(this.steamCardEl, this.playersListEl);
+    playersView.append(playersScroll);
 
     // 6. App Ajustes (+ Seletor de Seed da Ilha)
     const settingsView = document.createElement("div");
@@ -711,6 +862,30 @@ export class PhoneUI {
     });
 
     radioVolBox.append(radioVolHeader, this.radioVolumeSlider);
+
+    const ambVolBox = document.createElement("div");
+    ambVolBox.className = "phone-volume-box";
+    const ambVolHeader = document.createElement("div");
+    ambVolHeader.className = "phone-volume-header";
+    const ambVolTitle = document.createElement("span");
+    ambVolTitle.textContent = "🌆 Volume Ambiente";
+    const ambVolLabel = document.createElement("span");
+    const curAmbVol = Math.round((this.cb.getAmbienceVolume ? this.cb.getAmbienceVolume() : 0.45) * 100);
+    ambVolLabel.textContent = `${curAmbVol}%`;
+    ambVolHeader.append(ambVolTitle, ambVolLabel);
+
+    const ambVolSlider = document.createElement("input");
+    ambVolSlider.type = "range";
+    ambVolSlider.min = "0";
+    ambVolSlider.max = "100";
+    ambVolSlider.value = String(curAmbVol);
+    ambVolSlider.className = "phone-volume-slider";
+    ambVolSlider.addEventListener("input", () => {
+      const val = parseInt(ambVolSlider.value ?? "45", 10);
+      ambVolLabel.textContent = `${val}%`;
+      this.cb.onSetAmbienceVolume?.(val / 100);
+    });
+    ambVolBox.append(ambVolHeader, ambVolSlider);
 
     this.musicFolderInfoEl = document.createElement("div");
     this.musicFolderInfoEl.className = "phone-player-stats";
@@ -781,14 +956,31 @@ export class PhoneUI {
       );
     });
 
+    const refreshAmbienceBtn = document.createElement("button");
+    refreshAmbienceBtn.type = "button";
+    refreshAmbienceBtn.className = "phone-mute-btn";
+    refreshAmbienceBtn.style.marginTop = "6px";
+    refreshAmbienceBtn.textContent = "🌆 Atualizar Pasta ambiente/";
+    refreshAmbienceBtn.addEventListener("click", async () => {
+      this.cb.onBeep();
+      const count = (await this.cb.onRefreshAmbience?.()) ?? this.cb.getAmbienceSectorCount?.() ?? 0;
+      this.showToast(
+        count > 0
+          ? `🌆 ${count} setor(es) de som ambiente ativo(s)!`
+          : "Pasta ambiente/ vazia — coloque .mp3 por setor lá",
+      );
+    });
+
     this.updateMusicFolderInfo();
     audioCard.append(
       audioLbl,
       this.muteBtn,
       radioVolBox,
+      ambVolBox,
       this.musicFolderInfoEl,
       refreshMusicBtn,
       refreshSoundsBtn,
+      refreshAmbienceBtn,
       this.nextTrackBtn,
       mp3Btn,
       mp3Input,
@@ -1262,6 +1454,8 @@ export class PhoneUI {
       this.updateWeatherPanel(this.latestWeather);
     } else if (this.currentView === "players") {
       this.updatePlayersPanel(this.latestPlayers);
+      this.renderSteamCard(this.cb.getSteamStatus?.() ?? null);
+      void this.cb.onSteamRefresh?.().then((st) => this.renderSteamCard(st)).catch(() => {});
     } else if (this.currentView === "settings") {
       this.applyMuteState(this.cb.isMuted());
       if (this.cb.getRadioVolume && this.radioVolumeSlider && this.radioVolumeLabel) {
@@ -1653,9 +1847,63 @@ export class PhoneUI {
     }
   }
 
+  private renderSteamCard(st: SteamStatusResponse | null) {
+    if (!this.steamCardEl) return;
+    if (!st) {
+      this.steamStatusLineEl.textContent = "Status Steam indisponível.";
+      this.steamCodeBadgeEl.classList.add("hidden");
+      this.steamHostBtn.classList.add("hidden");
+      this.steamCopyBtn.classList.add("hidden");
+      this.steamInviteBtn.classList.add("hidden");
+      this.steamJoinRowEl.classList.add("hidden");
+      this.steamLeaveBtn.classList.add("hidden");
+      return;
+    }
+
+    if (!st.available) {
+      this.steamStatusLineEl.textContent = st.error || "Abra a Steam para usar multiplayer online.";
+      this.steamCodeBadgeEl.classList.add("hidden");
+      this.steamHostBtn.classList.add("hidden");
+      this.steamCopyBtn.classList.add("hidden");
+      this.steamInviteBtn.classList.add("hidden");
+      this.steamJoinRowEl.classList.add("hidden");
+      this.steamLeaveBtn.classList.add("hidden");
+      return;
+    }
+
+    if (st.mode === "steam_host") {
+      this.steamStatusLineEl.textContent = `Hospedando via Steam (${st.steamName ?? "Você"})`;
+      this.steamCodeBadgeEl.textContent = `Código: ${st.lobbyCode ?? "—"}`;
+      this.steamCodeBadgeEl.classList.remove("hidden");
+      this.steamHostBtn.classList.add("hidden");
+      this.steamCopyBtn.classList.remove("hidden");
+      this.steamInviteBtn.classList.remove("hidden");
+      this.steamJoinRowEl.classList.add("hidden");
+      this.steamLeaveBtn.classList.remove("hidden");
+    } else if (st.mode === "steam_client") {
+      const rttTxt = st.rttMs != null ? ` · ${st.rttMs}ms` : "";
+      this.steamStatusLineEl.textContent = `Conectado a ${st.hostName ?? "Host"}${rttTxt}`;
+      this.steamCodeBadgeEl.textContent = `Sala: ${st.lobbyCode ?? "—"}`;
+      this.steamCodeBadgeEl.classList.remove("hidden");
+      this.steamHostBtn.classList.add("hidden");
+      this.steamCopyBtn.classList.remove("hidden");
+      this.steamInviteBtn.classList.add("hidden");
+      this.steamJoinRowEl.classList.add("hidden");
+      this.steamLeaveBtn.classList.remove("hidden");
+    } else {
+      this.steamStatusLineEl.textContent = `Steam ativa: ${st.steamName ?? "Conectado"} (modo LAN)`;
+      this.steamCodeBadgeEl.classList.add("hidden");
+      this.steamHostBtn.classList.remove("hidden");
+      this.steamCopyBtn.classList.add("hidden");
+      this.steamInviteBtn.classList.add("hidden");
+      this.steamJoinRowEl.classList.remove("hidden");
+      this.steamLeaveBtn.classList.add("hidden");
+    }
+  }
+
   private updatePlayersPanel(players: PlayerInfo[]) {
     const key = players
-      .map((p) => `${p.id}|${p.name}|${p.color}|${p.money}|${p.kills}|${p.deaths}`)
+      .map((p) => `${p.id}|${p.name}|${p.color}|${p.money}|${p.kills}|${p.deaths}|${p.ping}`)
       .join(";");
     if (key === this.lastPlayersKey) return;
     this.lastPlayersKey = key;
@@ -1665,7 +1913,7 @@ export class PhoneUI {
     if (players.length === 0) {
       const empty = document.createElement("div");
       empty.className = "phone-empty-note";
-      empty.textContent = "Nenhum jogador conectado na LAN.";
+      empty.textContent = "Nenhum jogador conectado.";
       this.playersListEl.replaceChildren(empty);
       return;
     }
@@ -1685,7 +1933,8 @@ export class PhoneUI {
       name.textContent = p.name;
       const stats = document.createElement("div");
       stats.className = "phone-player-stats";
-      stats.textContent = `${p.kills} abates · ${p.deaths} mortes`;
+      const pingTxt = p.ping > 0 ? ` · ${p.ping}ms` : "";
+      stats.textContent = `${p.kills} abates · ${p.deaths} mortes${pingTxt}`;
       info.append(name, stats);
 
       const money = document.createElement("span");

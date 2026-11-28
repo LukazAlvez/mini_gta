@@ -41,11 +41,19 @@ try {
     target: "node22",
     format: "cjs",
     outfile: serverBundle,
-    external: ["bufferutil", "utf-8-validate", "node:sea"],
+    external: ["bufferutil", "utf-8-validate", "node:sea", "steamworks.js"],
   });
 
   console.log("3/4 Gerando executável Windows (node --build-sea)...");
   const assets = collectFiles(CLIENT_DIST);
+  const steamNativeDir = path.join(ROOT, "node_modules", "steamworks.js", "dist", "win64");
+  const steamDll = path.join(steamNativeDir, "steam_api64.dll");
+  const steamNode = path.join(steamNativeDir, "steamworksjs.win32-x64-msvc.node");
+  if (!fs.existsSync(steamDll) || !fs.existsSync(steamNode)) {
+    throw new Error(`Binários Steamworks não encontrados em ${steamNativeDir}. Execute npm install.`);
+  }
+  assets["/__native/steam_api64.dll"] = steamDll;
+  assets["/__native/steamworksjs.win32-x64-msvc.node"] = steamNode;
   const seaConfigPath = path.join(BUILD_DIR, "sea-config.json");
   fs.writeFileSync(
     seaConfigPath,

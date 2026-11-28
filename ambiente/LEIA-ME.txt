@@ -1,0 +1,63 @@
+============================================================
+  CAPIM DOURADO — SOM AMBIENTE POR SETOR (PASTA ambiente/)
+============================================================
+
+Coloque arquivos MP3 (ou .ogg / .wav / .m4a / .flac / .webm) aqui
+para tocar som ambiente contínuo de acordo com o setor do mapa!
+O áudio faz transição suave (crossfade) ao mudar de área e abaixa
+automaticamente quando o rádio do carro está ligado.
+
+Formatos aceitos:
+  .mp3  .ogg  .wav  .m4a  .flac  .aac  .opus  .webm
+
+------------------------------------------------------------
+NOMES DE ARQUIVO OU SUBPASTAS POR SETOR:
+------------------------------------------------------------
+
+[SETORES DA CIDADE E REGIÃO]
+  centro.mp3        -> Centro de Palmas (trânsito, vozes urbanas)
+  comercio.mp3      -> Áreas comerciais / lojas / feiras
+  nobre.mp3         -> Setores nobres / jardins / península
+  residencial.mp3   -> Bairros residenciais
+  periferia.mp3     -> Bairros periféricos / quebrada
+  industrial.mp3    -> Distrito industrial / porto
+  orla.mp3          -> Orla e praias (ou praia.mp3)
+  oceano.mp3        -> Mar aberto / lago / rio (ou agua.mp3 / mar.mp3)
+  mata.mp3          -> Mata / cerrado / floresta (ou floresta.mp3)
+  rural.mp3         -> Zona rural / fazendas (ou fazenda.mp3)
+  vila.mp3          -> Vilas de pescadores / povoados
+  municipio.mp3     -> Municípios vizinhos (Paraíso, Porto, etc.)
+  rodovia.mp3       -> Rodovias e estradas
+  serra.mp3         -> Serra Regional
+
+[LOCAIS ESPECIAIS E INTERIORES]
+  feira.mp3         -> Feira Coberta Central
+  oficina.mp3       -> Oficina do Seu Raimundo
+  loja.mp3          -> Interior de lojas em geral
+  hospital.mp3      -> Hospital Geral de Palmas
+  porto.mp3         -> Armazém / Porto Sul
+  parque.mp3        -> Parque Cesamar
+  casa.mp3          -> Dentro das casas do jogador
+  interior.mp3      -> Qualquer outro interior
+
+[VARIAÇÃO DIA/NOITE E FALLBACK]
+  <setor>_noite.mp3 -> Ex.: centro_noite.mp3, mata_noite.mp3
+  noite.mp3         -> Som geral de madrugada em qualquer setor
+  geral.mp3         -> Som padrão se o setor atual não tiver arquivo
+
+[MÚLTIPLAS FAIXAS NO MESMO SETOR]
+  Você pode criar uma subpasta com o nome do setor, por exemplo:
+    ambiente/centro/faixa1.mp3
+    ambiente/centro/faixa2.mp3
+  ou usar sufixo numérico: centro_1.mp3, centro_2.mp3.
+  O jogo tocará todas em sequência!
+
+[OPCIONAL — mapa.json]
+  Para usar nomes próprios nos arquivos, crie "mapa.json" aqui:
+  {
+    "centro": "cidade_dia.mp3",
+    "mata_noite": ["grilos.mp3", "coruja.mp3"]
+  }
+
+Colocou arquivos com o jogo aberto?
+  Celular [P] -> Ajustes -> "Atualizar Pasta ambiente/"

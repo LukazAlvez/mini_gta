@@ -58,9 +58,24 @@ const WEATHER_LABELS: Record<WeatherKind, string> = {
   storm: "Temporal",
 };
 
+export interface RoomSocket {
+  readonly readyState: number;
+  readonly OPEN: number;
+  readonly isRemoteSteam?: boolean;
+  readonly ignoreRequestedSeed?: boolean;
+  shouldSkipUnreliableSnapshot?(tick: number): boolean;
+  getPingMs?(): number;
+  sendPacket?(json: string, reliable: boolean): void;
+  send(data: string): void;
+  close(): void;
+  on(event: "message", listener: (raw: Buffer | ArrayBuffer | Buffer[] | string) => void): unknown;
+  on(event: "close", listener: () => void): unknown;
+  on(event: "error", listener: (err: Error) => void): unknown;
+}
+
 interface Player {
   id: string;
-  ws: WebSocket;
+  ws: RoomSocket;
   name: string;
   color: string;
   appearance: CharacterAppearance;
@@ -86,6 +101,7 @@ export class GameRoom {
   public seed: number;
   public game: GameInstance;
   private friendlyFire: boolean;
+  private onStateChange?: () => void;
   private players = new Map<string, Player>();
   private pingCooldown = new Map<string, number>();
   private ownedHouses = new Map<string, string>();
@@ -94,9 +110,10 @@ export class GameRoom {
   private timer: NodeJS.Timeout | null = null;
   private stopped = false;
 
-  constructor(initialSeed: number, opts: { friendlyFire?: boolean } = {}) {
+  constructor(initialSeed: number, opts: { friendlyFire?: boolean; onStateChange?: () => void } = {}) {
     this.seed = initialSeed;
     this.friendlyFire = !!opts.friendlyFire;
+    this.onStateChange = opts.onStateChange;
     this.game = this.buildGame(initialSeed);
   }
 
@@ -148,12 +165,13 @@ export class GameRoom {
     return this.players.size;
   }
 
-  handleConnection(ws: WebSocket) {
+  handleConnection(ws: RoomSocket) {
     let player: Player | null = null;
     ws.on("message", (raw) => {
       let msg: ClientMsg;
       try {
-        msg = JSON.parse(raw.toString());
+        const text = typeof raw === "string" ? raw : Array.isArray(raw) ? Buffer.concat(raw).toString("utf-8") : Buffer.from(raw as ArrayBuffer).toString("utf-8");
+        msg = JSON.parse(text);
       } catch {
         return;
       }
@@ -230,8 +248,20 @@ export class GameRoom {
     }
   }
 
+  disconnectLocalSockets() {
+    for (const p of [...this.players.values()]) {
+      if (!p.ws.isRemoteSteam) {
+        try {
+          p.ws.close();
+        } catch {
+          // ignora
+        }
+      }
+    }
+  }
+
   private join(
-    ws: WebSocket,
+    ws: RoomSocket,
     rawName: string,
     rawAppearance?: CharacterAppearance,
     profile?: JoinProfile,
@@ -239,7 +269,7 @@ export class GameRoom {
   ): Player {
     // Se a sala estiver vazia e o primeiro jogador escolher uma seed customizada, gera a ilha pedida
     const reqSeed = sanitizeSeed(requestedSeed);
-    if (this.players.size === 0 && reqSeed != null && reqSeed !== this.seed) {
+    if (!ws.ignoreRequestedSeed && this.players.size === 0 && reqSeed != null && reqSeed !== this.seed) {
       this.seed = reqSeed;
       this.game = this.buildGame(reqSeed);
     }
@@ -261,6 +291,7 @@ export class GameRoom {
     this.send(ws, { t: "welcome", playerId: id, seed: this.seed, tickRate: TICK_RATE, color });
     w.emitNet({ type: "toast", text: `${name} entrou no jogo`, color });
     console.log(`[+] ${name} entrou (${this.players.size}/${MAX_PLAYERS})`);
+    this.onStateChange?.();
     return p;
   }
 
@@ -275,6 +306,7 @@ export class GameRoom {
     this.pingCooldown.delete(p.id);
     w.emitNet({ type: "toast", text: `${p.name} saiu do jogo` });
     console.log(`[-] ${p.name} saiu (${this.players.size}/${MAX_PLAYERS})`);
+    this.onStateChange?.();
   }
 
   /** Reinicia o mundo com nova seed mantendo todos os jogadores conectados, dinheiro e inventário. */
@@ -329,6 +361,7 @@ export class GameRoom {
       color: "#f9c80e",
     });
     console.log(`[MAP] Nova ilha gerada: seed ${clean}${requestedBy ? ` (por ${requestedBy})` : ""}`);
+    this.onStateChange?.();
   }
 
   private handleMessage(p: Player, msg: ClientMsg) {
@@ -1892,7 +1925,7 @@ export class GameRoom {
         wanted: e?.character?.wanted ?? 0,
         kills: e?.character?.kills ?? 0,
         deaths: e?.character?.deaths ?? 0,
-        ping: p.ping,
+        ping: p.ws.getPingMs ? p.ws.getPingMs() : p.ping,
       };
     });
     const mission = missions.getState(world);
@@ -1922,7 +1955,14 @@ export class GameRoom {
     }
   }
 
-  private send(ws: WebSocket, msg: ServerMsg) {
-    if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg));
+  private send(ws: RoomSocket, msg: ServerMsg) {
+    if (ws.readyState !== ws.OPEN) return;
+    if (msg.t === "snapshot" && msg.events.length === 0 && ws.shouldSkipUnreliableSnapshot?.(msg.tick)) {
+      return;
+    }
+    const reliable = msg.t !== "snapshot" || msg.events.length > 0;
+    const json = JSON.stringify(msg);
+    if (ws.sendPacket) ws.sendPacket(json, reliable);
+    else ws.send(json);
   }
 }

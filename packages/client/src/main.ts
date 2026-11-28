@@ -3,6 +3,7 @@ import {
   createDefaultContent,
   generateCity,
   getAllServicePoints,
+  getAmbientSectorCandidates,
   getInteriorLayout,
   isAtVehicleTrunk,
   locate,
@@ -16,11 +17,22 @@ import {
   type MissionState,
   type NetEntity,
   type PropertyState,
+  type SteamLobbySummary,
+  type SteamStatusResponse,
 } from "@cc/shared";
 import { VehicleRadio } from "./audio/radio";
 import { Sfx } from "./audio/sfx";
 import { InputController } from "./input/controller";
 import { NetClient } from "./net/client";
+import {
+  fetchSteamStatus,
+  hostSteamLobby,
+  joinSteamLobby,
+  leaveSteamLobby,
+  listSteamLobbies,
+  openSteamInvite,
+  reconnectSteam,
+} from "./net/steamApi";
 import { CharacterSpriteComposer } from "./render/characterComposer";
 import { computeDayState } from "./render/dayNight";
 import { WorldRenderer } from "./render/scene";
@@ -48,6 +60,21 @@ const seedRandomBtn = document.getElementById("seed-random") as HTMLButtonElemen
 const playBtn = document.getElementById("play") as HTMLButtonElement;
 const menuError = document.getElementById("menu-error")!;
 const menuCustomizerRoot = document.getElementById("menu-customizer")!;
+const steamBadgeEl = document.getElementById("steam-badge")!;
+const steamReconnectBtn = document.getElementById("steam-reconnect-btn") as HTMLButtonElement;
+const steamHintEl = document.getElementById("steam-hint")!;
+const steamActionsEl = document.getElementById("steam-actions")!;
+const steamHostBtn = document.getElementById("steam-host-btn") as HTMLButtonElement;
+const steamBrowseBtn = document.getElementById("steam-browse-btn") as HTMLButtonElement;
+const steamCodeInput = document.getElementById("steam-code-input") as HTMLInputElement;
+const steamJoinBtn = document.getElementById("steam-join-btn") as HTMLButtonElement;
+const steamLobbiesList = document.getElementById("steam-lobbies-list")!;
+const steamSessionCard = document.getElementById("steam-session-card")!;
+const steamSessionTitle = document.getElementById("steam-session-title")!;
+const steamSessionMeta = document.getElementById("steam-session-meta")!;
+const steamCopyBtn = document.getElementById("steam-copy-btn") as HTMLButtonElement;
+const steamInviteBtn = document.getElementById("steam-invite-btn") as HTMLButtonElement;
+const steamLeaveBtn = document.getElementById("steam-leave-btn") as HTMLButtonElement;
 const canvas = document.getElementById("game") as HTMLCanvasElement;
 const crosshairEl = document.getElementById("crosshair")!;
 const chatInputEl = document.getElementById("chat-input") as HTMLInputElement;
@@ -63,10 +90,208 @@ const speedometerRoot = document.getElementById("speedometer-root")!;
 
 nameInput.value = localStorage.getItem("cc_name") ?? "";
 
+let currentSteamStatus: SteamStatusResponse | null = null;
+
+function renderSteamMenu(status: SteamStatusResponse) {
+  currentSteamStatus = status;
+  if (!nameInput.value.trim() && status.steamName) {
+    nameInput.value = status.steamName.slice(0, 16);
+  }
+  if (seedInput && status.mode === "steam_client" && status.seed > 0) {
+    seedInput.value = String(status.seed);
+  }
+
+  steamBadgeEl.classList.toggle("online", status.available);
+  steamBadgeEl.classList.toggle("offline", !status.available);
+  steamBadgeEl.textContent = status.available
+    ? `Spacewar · ${status.steamName ?? "Conectado"}`
+    : "Steam offline";
+
+  if (!status.available) {
+    steamHintEl.textContent =
+      status.error || "Abra e faça login na Steam para jogar online, ou jogue normalmente na LAN.";
+    steamActionsEl.classList.add("hidden");
+    steamSessionCard.classList.add("hidden");
+    playBtn.textContent = "ENTRAR NO ESTADO";
+    return;
+  }
+
+  if (status.mode === "steam_host") {
+    steamHintEl.textContent = "Sala online ativa via Steam (Spacewar AppID 480). Compartilhe o código:";
+    steamActionsEl.classList.add("hidden");
+    steamSessionCard.classList.remove("hidden");
+    steamSessionTitle.textContent = `Código da Sala: ${status.lobbyCode ?? "—"}`;
+    steamSessionMeta.textContent = `Host: ${status.steamName ?? "Você"} · Seed #${status.seed} · ${status.players}/${status.maxPlayers} jogadores`;
+    steamCopyBtn.classList.remove("hidden");
+    steamInviteBtn.classList.remove("hidden");
+    playBtn.textContent = "ENTRAR NO ESTADO (SALA ONLINE)";
+  } else if (status.mode === "steam_client") {
+    const rttTxt = status.rttMs != null ? ` · Ping ${status.rttMs}ms` : "";
+    steamHintEl.textContent = "Conectado à sala Steam! Clique abaixo para entrar no mundo do Host.";
+    steamActionsEl.classList.add("hidden");
+    steamSessionCard.classList.remove("hidden");
+    steamSessionTitle.textContent = `Sala ${status.lobbyCode ?? "—"} · Host: ${status.hostName ?? "Host"}`;
+    steamSessionMeta.textContent = `Seed #${status.seed} · ${status.players}/${status.maxPlayers} jogadores${rttTxt}`;
+    steamCopyBtn.classList.remove("hidden");
+    steamInviteBtn.classList.add("hidden");
+    playBtn.textContent = "ENTRAR NA SALA ONLINE";
+  } else {
+    steamHintEl.textContent = "Crie uma sala online ou cole o código de um amigo (LAN continua ativo).";
+    steamActionsEl.classList.remove("hidden");
+    steamSessionCard.classList.add("hidden");
+    playBtn.textContent = "ENTRAR NO ESTADO";
+  }
+}
+
+function renderPublicLobbies(lobbies: SteamLobbySummary[]) {
+  steamLobbiesList.classList.remove("hidden");
+  if (lobbies.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "steam-hint";
+    empty.textContent = "Nenhuma sala pública de Capim Dourado encontrada agora.";
+    steamLobbiesList.replaceChildren(empty);
+    return;
+  }
+  const rows = lobbies.map((l) => {
+    const item = document.createElement("div");
+    item.className = "steam-lobby-item";
+    const info = document.createElement("div");
+    const title = document.createElement("div");
+    title.style.fontWeight = "700";
+    title.textContent = `${l.hostName} (${l.players}/${l.maxPlayers})`;
+    const sub = document.createElement("div");
+    sub.style.opacity = "0.8";
+    sub.textContent = `${l.code} · Seed #${l.seed || "—"}`;
+    info.append(title, sub);
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = l.isSelf ? "Sua sala" : "Entrar";
+    btn.disabled = l.isSelf;
+    btn.addEventListener("click", () => {
+      void connectToSteamCode(l.code);
+    });
+
+    item.append(info, btn);
+    return item;
+  });
+  steamLobbiesList.replaceChildren(...rows);
+}
+
+async function connectToSteamCode(code: string) {
+  const clean = code.trim();
+  if (!clean) {
+    menuError.textContent = "Informe o código da sala Steam (ex.: CD-XXXX).";
+    return;
+  }
+  menuError.textContent = "Conectando ao Host via Steam P2P...";
+  steamJoinBtn.disabled = true;
+  try {
+    const st = await joinSteamLobby(clean);
+    renderSteamMenu(st);
+    steamLobbiesList.classList.add("hidden");
+    menuError.textContent = `Conectado à sala ${st.lobbyCode ?? ""}!`;
+  } catch (err) {
+    menuError.textContent = err instanceof Error ? err.message : "Falha ao entrar na sala Steam.";
+  } finally {
+    steamJoinBtn.disabled = false;
+  }
+}
+
+steamReconnectBtn.addEventListener("click", async () => {
+  steamReconnectBtn.disabled = true;
+  menuError.textContent = "Verificando cliente Steam...";
+  try {
+    const st = await reconnectSteam();
+    renderSteamMenu(st);
+    menuError.textContent = st.available ? "Steam conectada (Spacewar 480)." : (st.error ?? "Steam não detectada.");
+  } catch (err) {
+    menuError.textContent = err instanceof Error ? err.message : "Erro ao verificar Steam.";
+  } finally {
+    steamReconnectBtn.disabled = false;
+  }
+});
+
+steamHostBtn.addEventListener("click", async () => {
+  steamHostBtn.disabled = true;
+  menuError.textContent = "Criando sala online na Steam...";
+  try {
+    const rawSeed = seedInput ? Math.floor(Number(seedInput.value)) : NaN;
+    const seedOpt = Number.isFinite(rawSeed) && rawSeed >= 1 ? Math.min(99_999_999, rawSeed) : undefined;
+    const st = await hostSteamLobby({
+      visibility: "public",
+      hostName: nameInput.value.trim() || currentSteamStatus?.steamName || undefined,
+      seed: seedOpt,
+    });
+    renderSteamMenu(st);
+    menuError.textContent = `Sala Steam criada: ${st.lobbyCode ?? ""}`;
+  } catch (err) {
+    menuError.textContent = err instanceof Error ? err.message : "Erro ao criar sala Steam.";
+  } finally {
+    steamHostBtn.disabled = false;
+  }
+});
+
+steamBrowseBtn.addEventListener("click", async () => {
+  steamBrowseBtn.disabled = true;
+  menuError.textContent = "Buscando salas de Capim Dourado na Steam...";
+  try {
+    const lobbies = await listSteamLobbies();
+    renderPublicLobbies(lobbies);
+    menuError.textContent = `${lobbies.length} sala(s) encontrada(s).`;
+  } catch (err) {
+    menuError.textContent = err instanceof Error ? err.message : "Erro ao buscar salas.";
+  } finally {
+    steamBrowseBtn.disabled = false;
+  }
+});
+
+steamJoinBtn.addEventListener("click", () => {
+  void connectToSteamCode(steamCodeInput.value);
+});
+steamCodeInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") void connectToSteamCode(steamCodeInput.value);
+});
+
+steamCopyBtn.addEventListener("click", async () => {
+  const code = currentSteamStatus?.lobbyCode;
+  if (!code) return;
+  try {
+    await navigator.clipboard.writeText(code);
+    menuError.textContent = `Código ${code} copiado! Envie para seus amigos.`;
+  } catch {
+    menuError.textContent = `Código da sala: ${code}`;
+  }
+});
+
+steamInviteBtn.addEventListener("click", async () => {
+  try {
+    await openSteamInvite();
+    menuError.textContent = "Janela de convite da Steam aberta.";
+  } catch (err) {
+    menuError.textContent = err instanceof Error ? err.message : "Não foi possível abrir convite.";
+  }
+});
+
+steamLeaveBtn.addEventListener("click", async () => {
+  steamLeaveBtn.disabled = true;
+  try {
+    const st = await leaveSteamLobby();
+    renderSteamMenu(st);
+    menuError.textContent = "Saiu da sala online Steam.";
+  } catch (err) {
+    menuError.textContent = err instanceof Error ? err.message : "Erro ao sair da sala.";
+  } finally {
+    steamLeaveBtn.disabled = false;
+  }
+});
+
 // Carrega seed ativa do servidor e já renderiza o personagem no spawn real da cidade
 void fetch("/api/info")
   .then((r) => (r.ok ? r.json() : null))
-  .then((info: { seed?: number } | null) => {
+  .then((info: { seed?: number; steam?: SteamStatusResponse } | null) => {
+    if (info?.steam) renderSteamMenu(info.steam);
+    else void fetchSteamStatus().then(renderSteamMenu).catch(() => {});
     const activeSeed = info?.seed ?? randomCitySeed();
     if (seedInput && !seedInput.value) {
       seedInput.value = String(activeSeed);
@@ -74,6 +299,7 @@ void fetch("/api/info")
     startIntroWorld(activeSeed);
   })
   .catch(() => {
+    void fetchSteamStatus().then(renderSteamMenu).catch(() => {});
     startIntroWorld(randomCitySeed());
   });
 
@@ -246,11 +472,13 @@ function startConnection() {
   const appearance = menuCustomizer.getAppearance();
   const savedProfile = loadProfile();
   const rawSeed = seedInput ? Math.floor(Number(seedInput.value)) : NaN;
-  const requestedSeed = Number.isFinite(rawSeed) && rawSeed >= 1 ? Math.min(99_999_999, rawSeed) : undefined;
+  const isSteamClient = currentSteamStatus?.mode === "steam_client";
+  const requestedSeed =
+    !isSteamClient && Number.isFinite(rawSeed) && rawSeed >= 1 ? Math.min(99_999_999, rawSeed) : undefined;
 
   localStorage.setItem("cc_name", name);
   saveAppearance(appearance);
-  menuError.textContent = "Conectando ao servidor...";
+  menuError.textContent = isSteamClient ? "Conectando ao Host via Steam..." : "Conectando ao servidor...";
   playBtn.disabled = true;
 
   net.connect(
@@ -283,6 +511,14 @@ function startConnection() {
       onReject(reason) {
         playBtn.disabled = false;
         menuError.textContent = reason;
+        if (started) {
+          stopLoop?.();
+          stopLoop = null;
+          menuEl.classList.remove("hidden");
+          hudEl.classList.add("hidden");
+          started = false;
+        }
+        void fetchSteamStatus().then(renderSteamMenu).catch(() => {});
       },
       onDisconnect() {
         stopLoop?.();
@@ -297,6 +533,7 @@ function startConnection() {
         playBtn.disabled = false;
         started = false;
         menuError.textContent = "Conexão perdida com o servidor.";
+        void fetchSteamStatus().then(renderSteamMenu).catch(() => {});
       },
       onEvents() {
         // Tratado no loop a cada snapshot
@@ -311,6 +548,20 @@ function startConnection() {
       },
     },
   );
+}
+
+function reconnectGameSession() {
+  net.disconnect();
+  stopLoop?.();
+  stopLoop = null;
+  sfx.setEngine(false, 0, "car");
+  sfx.setRain(0);
+  sfx.setSkid(0);
+  sfx.setSiren(false, 999);
+  sfx.setAmbience(0, 0);
+  started = false;
+  playBtn.disabled = false;
+  startConnection();
 }
 
 playBtn.addEventListener("click", startConnection);
@@ -969,8 +1220,42 @@ function bootGame(seed: number, prebuilt?: { map: CityMap; renderer: WorldRender
     onRefreshTextures: () => texturePack.refresh(),
     getCustomSoundCount: () => sfx.getCustomSoundCount(),
     onRefreshSounds: async () => (await sfx.loadCustomSounds()).count,
+    getAmbienceVolume: () => sfx.sectorAmbience.getVolume(),
+    onSetAmbienceVolume: (vol) => sfx.sectorAmbience.setVolume(vol),
+    getAmbienceSectorCount: () => sfx.sectorAmbience.getSectorCount(),
+    onRefreshAmbience: async () => (await sfx.sectorAmbience.refresh()).sectorCount,
     onClearAutosave: () => {
       clearAutosave();
+    },
+    getSteamStatus: () => currentSteamStatus,
+    onSteamRefresh: async () => {
+      const st = await fetchSteamStatus();
+      renderSteamMenu(st);
+      return st;
+    },
+    onSteamHost: async () => {
+      const st = await hostSteamLobby({
+        visibility: "public",
+        hostName: nameInput.value.trim() || currentSteamStatus?.steamName || undefined,
+      });
+      renderSteamMenu(st);
+      return st;
+    },
+    onSteamJoin: async (code) => {
+      const st = await joinSteamLobby(code);
+      renderSteamMenu(st);
+      reconnectGameSession();
+      return st;
+    },
+    onSteamLeave: async () => {
+      const wasClient = currentSteamStatus?.mode === "steam_client";
+      const st = await leaveSteamLobby();
+      renderSteamMenu(st);
+      if (wasClient) reconnectGameSession();
+      return st;
+    },
+    onSteamInvite: async () => {
+      await openSteamInvite();
     },
   });
 
@@ -1468,7 +1753,22 @@ function bootGame(seed: number, prebuilt?: { map: CityMap; renderer: WorldRender
       }
 
       const day = computeDayState(snap.time, weather);
-      sfx.setAmbience(computeSeaProximity(map, lastLocalPos.x, lastLocalPos.y), day.nightFactor);
+      const sectorCandidates = getAmbientSectorCandidates(
+        map,
+        lastLocalPos.x,
+        lastLocalPos.y,
+        localInteriorId,
+        day.nightFactor,
+      );
+      const radioOn = !!activeVeh && !radio.getCurrentStation().isOff;
+      const ambDuck = radioOn ? 0.28 : activeVeh && activeVeh.def.kind === "car" ? 0.72 : 1.0;
+      sfx.setAmbience(
+        computeSeaProximity(map, lastLocalPos.x, lastLocalPos.y),
+        day.nightFactor,
+        dt,
+        sectorCandidates,
+        ambDuck,
+      );
       document.body.classList.toggle("phone-open", phone.isOpen);
       document.body.classList.toggle("in-vehicle", !!activeVeh);
       speedometer.update(

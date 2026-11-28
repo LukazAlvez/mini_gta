@@ -1,5 +1,8 @@
-/** Sintetizador procedural de áudio (Web Audio API) — zero assets externos. */
+import { SectorAmbience } from "./ambience";
+
+/** Sintetizador procedural de áudio (Web Audio API) — zero assets externos + suporte a sons/ambiente MP3. */
 export class Sfx {
+  readonly sectorAmbience = new SectorAmbience();
   private ctx: AudioContext | null = null;
   private noiseBuf: AudioBuffer | null = null;
   private engineOsc: OscillatorNode | null = null;
@@ -36,6 +39,7 @@ export class Sfx {
   private customCount = 0;
 
   async loadCustomSounds(): Promise<{ count: number; folder?: string }> {
+    void this.sectorAmbience.refresh();
     try {
       const res = await fetch("/api/sounds", { cache: "no-store" });
       if (!res.ok) return { count: 0 };
@@ -116,6 +120,7 @@ export class Sfx {
       for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
     }
     void this.decodePendingCustomSounds();
+    this.sectorAmbience.unlock();
     if (this.ctx.state === "suspended") {
       this.ctx
         .resume()
@@ -133,6 +138,7 @@ export class Sfx {
 
   setMuted(muted: boolean) {
     this.muted = muted;
+    this.sectorAmbience.setMuted(muted);
     if (muted) {
       if (this.ctx) {
         const now = this.ctx.currentTime;
@@ -552,14 +558,27 @@ export class Sfx {
     this.sirenGain.gain.setTargetAtTime(att * 0.072, now, 0.07);
   }
 
-  setAmbience(seaProximity: number, nightFactor: number) {
+  setAmbience(
+    seaProximity: number,
+    nightFactor: number,
+    dt = 0.016,
+    sectorCandidates?: readonly string[],
+    duckFactor = 1,
+  ) {
     const sea = Math.max(0, Math.min(1, seaProximity));
     const night = Math.max(0, Math.min(1, nightFactor));
     this.lastSeaProximity = sea;
     this.lastNightFactor = night;
+
+    if (sectorCandidates) {
+      this.sectorAmbience.update(dt, sectorCandidates, duckFactor);
+    } else if (sea === 0 && night === 0) {
+      this.sectorAmbience.stopAll();
+    }
+
     if (!this.ctx || this.ctx.state !== "running" || !this.noiseBuf) return;
 
-    const wantOcean = !this.muted && sea > 0.03;
+    const wantOcean = !this.muted && !this.sectorAmbience.isPlayingCustom() && sea > 0.03;
     if ((wantOcean || this.oceanGain) && (!this.oceanSrc || !this.oceanGain || !this.oceanLfo)) {
       if (wantOcean) {
         const src = this.ctx.createBufferSource();

@@ -8,3 +8,4 @@ backup_hd2d/
 musicas/*
 !musicas/LEIA-ME.txt
 sons/*.zip
+steam_appid.txt

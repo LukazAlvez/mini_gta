@@ -6,6 +6,7 @@ import { spawn } from "node:child_process";
 import { WebSocketServer } from "ws";
 import { DEFAULT_PORT, MAX_PLAYERS, randomCitySeed } from "@cc/shared";
 import { GameRoom } from "./room";
+import { SteamBridge } from "./steam/bridge";
 
 const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -133,6 +134,73 @@ const SOUND_README_CONTENT = [
   "",
 ].join("\r\n");
 
+const AMBIENCE_README_CONTENT = [
+  "============================================================",
+  "  CAPIM DOURADO — SOM AMBIENTE POR SETOR (PASTA ambiente/)",
+  "============================================================",
+  "",
+  "Coloque arquivos MP3 (ou .ogg / .wav / .m4a / .flac / .webm) aqui",
+  "para tocar som ambiente contínuo de acordo com o setor do mapa!",
+  "O áudio faz transição suave (crossfade) ao mudar de área e abaixa",
+  "automaticamente quando o rádio do carro está ligado.",
+  "",
+  "Formatos aceitos:",
+  "  .mp3  .ogg  .wav  .m4a  .flac  .aac  .opus  .webm",
+  "",
+  "------------------------------------------------------------",
+  "NOMES DE ARQUIVO OU SUBPASTAS POR SETOR:",
+  "------------------------------------------------------------",
+  "",
+  "[SETORES DA CIDADE E REGIÃO]",
+  "  centro.mp3        -> Centro de Palmas (trânsito, vozes urbanas)",
+  "  comercio.mp3      -> Áreas comerciais / lojas / feiras",
+  "  nobre.mp3         -> Setores nobres / jardins / península",
+  "  residencial.mp3   -> Bairros residenciais",
+  "  periferia.mp3     -> Bairros periféricos / quebrada",
+  "  industrial.mp3    -> Distrito industrial / porto",
+  "  orla.mp3          -> Orla e praias (ou praia.mp3)",
+  "  oceano.mp3        -> Mar aberto / lago / rio (ou agua.mp3 / mar.mp3)",
+  "  mata.mp3          -> Mata / cerrado / floresta (ou floresta.mp3)",
+  "  rural.mp3         -> Zona rural / fazendas (ou fazenda.mp3)",
+  "  vila.mp3          -> Vilas de pescadores / povoados",
+  "  municipio.mp3     -> Municípios vizinhos (Paraíso, Porto, etc.)",
+  "  rodovia.mp3       -> Rodovias e estradas",
+  "  serra.mp3         -> Serra Regional",
+  "",
+  "[LOCAIS ESPECIAIS E INTERIORES]",
+  "  feira.mp3         -> Feira Coberta Central",
+  "  oficina.mp3       -> Oficina do Seu Raimundo",
+  "  loja.mp3          -> Interior de lojas em geral",
+  "  hospital.mp3      -> Hospital Geral de Palmas",
+  "  porto.mp3         -> Armazém / Porto Sul",
+  "  parque.mp3        -> Parque Cesamar",
+  "  casa.mp3          -> Dentro das casas do jogador",
+  "  interior.mp3      -> Qualquer outro interior",
+  "",
+  "[VARIAÇÃO DIA/NOITE E FALLBACK]",
+  "  <setor>_noite.mp3 -> Ex.: centro_noite.mp3, mata_noite.mp3",
+  "  noite.mp3         -> Som geral de madrugada em qualquer setor",
+  "  geral.mp3         -> Som padrão se o setor atual não tiver arquivo",
+  "",
+  "[MÚLTIPLAS FAIXAS NO MESMO SETOR]",
+  "  Você pode criar uma subpasta com o nome do setor, por exemplo:",
+  "    ambiente/centro/faixa1.mp3",
+  "    ambiente/centro/faixa2.mp3",
+  "  ou usar sufixo numérico: centro_1.mp3, centro_2.mp3.",
+  "  O jogo tocará todas em sequência!",
+  "",
+  "[OPCIONAL — mapa.json]",
+  "  Para usar nomes próprios nos arquivos, crie \"mapa.json\" aqui:",
+  "  {",
+  "    \"centro\": \"cidade_dia.mp3\",",
+  "    \"mata_noite\": [\"grilos.mp3\", \"coruja.mp3\"]",
+  "  }",
+  "",
+  "Colocou arquivos com o jogo aberto?",
+  "  Celular [P] -> Ajustes -> \"Atualizar Pasta ambiente/\"",
+  "",
+].join("\r\n");
+
 function ensurePrimaryMusicDir(diskOverrideDir?: string | null): string {
   const base = diskOverrideDir ?? process.cwd();
   const primaryDir = path.resolve(base, "musicas");
@@ -206,12 +274,45 @@ function ensurePrimarySoundDir(diskOverrideDir?: string | null): string {
   return primaryDir;
 }
 
+function ensurePrimaryAmbienceDir(diskOverrideDir?: string | null): string {
+  const base = diskOverrideDir ?? process.cwd();
+  const primaryDir = path.resolve(base, "ambiente");
+  try {
+    fs.mkdirSync(primaryDir, { recursive: true });
+    const readmePath = path.join(primaryDir, "LEIA-ME.txt");
+    if (!fs.existsSync(readmePath)) {
+      fs.writeFileSync(readmePath, AMBIENCE_README_CONTENT, "utf-8");
+    }
+  } catch {
+    // pasta somente leitura — ignora criação automática
+  }
+  return primaryDir;
+}
+
 function getMusicDirs(diskOverrideDir?: string | null): string[] {
   return resolveAssetDirs(["musicas", "music"], diskOverrideDir);
 }
 
 function getSoundDirs(diskOverrideDir?: string | null): string[] {
   return resolveAssetDirs(["sons", "sounds"], diskOverrideDir);
+}
+
+function getAmbienceDirs(diskOverrideDir?: string | null): string[] {
+  return resolveAssetDirs(
+    ["ambiente", "ambience", path.join("sons", "ambiente"), path.join("sounds", "ambience")],
+    diskOverrideDir,
+  );
+}
+
+function normalizeSectorKey(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .replace(/^(?:ambiente|amb)_/, "");
 }
 
 function listCustomSounds(dirs: string[]): Array<{ key: string; name: string; url: string }> {
@@ -229,6 +330,8 @@ function listCustomSounds(dirs: string[]): Array<{ key: string; name: string; ur
       if (entry.name.startsWith(".") || entry.name.startsWith("_")) continue;
       const full = path.join(curDir, entry.name);
       if (entry.isDirectory()) {
+        const subLow = entry.name.toLowerCase();
+        if (subLow === "ambiente" || subLow === "ambience") continue;
         scanDir(rootDir, full);
         continue;
       }
@@ -236,6 +339,7 @@ function listCustomSounds(dirs: string[]): Array<{ key: string; name: string; ur
       const ext = path.extname(entry.name).toLowerCase();
       if (!AUDIO_EXTS.has(ext)) continue;
       const key = path.basename(entry.name, ext).toLowerCase();
+      if (key.startsWith("ambiente_") || key.startsWith("amb_")) continue;
       if (!byKey.has(key)) {
         const relPath = path.relative(rootDir, full).split(path.sep).map(encodeURIComponent).join("/");
         byKey.set(key, { key, name: entry.name, url: `/sounds/${relPath}` });
@@ -275,6 +379,110 @@ function listCustomSounds(dirs: string[]): Array<{ key: string; name: string; ur
   }
 
   return [...byKey.values()];
+}
+
+function listAmbienceTracks(ambienceDirs: string[], soundDirs: string[]): Record<string, string[]> {
+  const byKey = new Map<string, string[]>();
+  const addTrack = (rawKey: string, url: string) => {
+    const key = normalizeSectorKey(rawKey);
+    if (!key) return;
+    let list = byKey.get(key);
+    if (!list) {
+      list = [];
+      byKey.set(key, list);
+    }
+    if (!list.includes(url)) list.push(url);
+  };
+
+  for (const dir of ambienceDirs) {
+    // 1. Mapeamento explícito via mapa.json (aceita string única ou array de strings)
+    const mapPath = path.join(dir, "mapa.json");
+    try {
+      if (fs.existsSync(mapPath) && fs.statSync(mapPath).isFile()) {
+        const raw = JSON.parse(fs.readFileSync(mapPath, "utf-8")) as Record<string, unknown>;
+        if (raw && typeof raw === "object") {
+          for (const [k, val] of Object.entries(raw)) {
+            const vals = Array.isArray(val) ? val : [val];
+            for (const item of vals) {
+              if (typeof item !== "string" || !item.trim()) continue;
+              const target = resolveInside(dir, item.trim());
+              if (
+                target &&
+                AUDIO_EXTS.has(path.extname(target).toLowerCase()) &&
+                fs.existsSync(target) &&
+                fs.statSync(target).isFile()
+              ) {
+                const relPath = path.relative(dir, target).split(path.sep).map(encodeURIComponent).join("/");
+                addTrack(k, `/ambience/${relPath}`);
+              }
+            }
+          }
+        }
+      }
+    } catch {
+      // ignora mapa.json inválido
+    }
+
+    // 2. Arquivos na raiz (ex: centro.mp3, centro_1.mp3) e subpastas por setor (ex: ambiente/centro/*.mp3)
+    const scanAmb = (curDir: string, folderSector: string | null) => {
+      let entries: fs.Dirent[];
+      try {
+        entries = fs.readdirSync(curDir, { withFileTypes: true });
+      } catch {
+        return;
+      }
+      entries.sort((a, b) => a.name.localeCompare(b.name, "pt-BR", { sensitivity: "base" }));
+      for (const entry of entries) {
+        if (entry.name.startsWith(".") || entry.name.startsWith("_")) continue;
+        const full = path.join(curDir, entry.name);
+        if (entry.isDirectory()) {
+          scanAmb(full, folderSector ?? entry.name);
+          continue;
+        }
+        if (!entry.isFile()) continue;
+        const ext = path.extname(entry.name).toLowerCase();
+        if (!AUDIO_EXTS.has(ext)) continue;
+        const relPath = path.relative(dir, full).split(path.sep).map(encodeURIComponent).join("/");
+        const url = `/ambience/${relPath}`;
+        if (folderSector) {
+          addTrack(folderSector, url);
+        } else {
+          const stem = normalizeSectorKey(path.basename(entry.name, ext));
+          addTrack(stem, url);
+          const numbered = stem.match(/^(.+)_\d+$/);
+          if (numbered?.[1]) addTrack(numbered[1], url);
+        }
+      }
+    };
+    scanAmb(dir, null);
+  }
+
+  // 3. Compatibilidade com arquivos ambiente_<setor>.mp3 ou amb_<setor>.mp3 colocados em sons/
+  for (const sDir of soundDirs) {
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(sDir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    entries.sort((a, b) => a.name.localeCompare(b.name, "pt-BR", { sensitivity: "base" }));
+    for (const entry of entries) {
+      if (!entry.isFile() || entry.name.startsWith(".") || entry.name.startsWith("_")) continue;
+      const ext = path.extname(entry.name).toLowerCase();
+      if (!AUDIO_EXTS.has(ext)) continue;
+      const stem = path.basename(entry.name, ext).toLowerCase();
+      if (!stem.startsWith("ambiente_") && !stem.startsWith("amb_")) continue;
+      const url = `/sounds/${encodeURIComponent(entry.name)}`;
+      const key = normalizeSectorKey(stem);
+      addTrack(key, url);
+      const numbered = key.match(/^(.+)_\d+$/);
+      if (numbered?.[1]) addTrack(numbered[1], url);
+    }
+  }
+
+  const out: Record<string, string[]> = {};
+  for (const [k, urls] of byKey) out[k] = urls;
+  return out;
 }
 
 function getTextureDirs(diskOverrideDir?: string | null): string[] {
@@ -431,15 +639,77 @@ function listenWithRetry(server: http.Server, startPort: number, maxAttempts: nu
   });
 }
 
+function sendJson(res: http.ServerResponse, status: number, body: unknown) {
+  res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+  res.end(JSON.stringify(body));
+}
+
+function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let total = 0;
+    req.on("data", (chunk: Buffer) => {
+      total += chunk.length;
+      if (total > 64 * 1024) {
+        reject(new Error("Corpo da requisição excedeu o limite."));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => {
+      if (chunks.length === 0) {
+        resolve({});
+        return;
+      }
+      try {
+        const parsed = JSON.parse(Buffer.concat(chunks).toString("utf-8"));
+        resolve(parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {});
+      } catch {
+        reject(new Error("JSON inválido."));
+      }
+    });
+    req.on("error", reject);
+  });
+}
+
+let shutdownHooked = false;
+const activeSteamBridges = new Set<SteamBridge>();
+
 export async function startServer(opts: StartServerOptions) {
   const startPort = opts.port ?? DEFAULT_PORT;
   const seed = opts.seed ?? randomCitySeed();
   const friendlyFire = !!opts.friendlyFire;
   const primaryMusicDir = ensurePrimaryMusicDir(opts.diskOverrideDir);
   const primarySoundDir = ensurePrimarySoundDir(opts.diskOverrideDir);
+  const primaryAmbienceDir = ensurePrimaryAmbienceDir(opts.diskOverrideDir);
   const primaryTextureDir = ensurePrimaryTextureDir(opts.diskOverrideDir);
 
-  const server = http.createServer((req, res) => {
+  let steamBridge: SteamBridge | null = null;
+  const room = new GameRoom(seed, {
+    friendlyFire,
+    onStateChange: () => steamBridge?.syncLobbyMetadata(),
+  });
+  steamBridge = new SteamBridge({ room, getEmbeddedAsset: opts.getEmbeddedAsset });
+  const initialSteam = steamBridge.init();
+  activeSteamBridges.add(steamBridge);
+
+  if (!shutdownHooked) {
+    shutdownHooked = true;
+    const cleanupAll = () => {
+      for (const b of activeSteamBridges) b.shutdown();
+    };
+    process.once("SIGINT", () => {
+      cleanupAll();
+      process.exit(0);
+    });
+    process.once("SIGTERM", () => {
+      cleanupAll();
+      process.exit(0);
+    });
+  }
+
+  const server = http.createServer(async (req, res) => {
     let rawUrl: string;
     try {
       rawUrl = decodeURIComponent((req.url ?? "/").split("?")[0]);
@@ -454,17 +724,73 @@ export async function startServer(opts: StartServerOptions) {
       res.writeHead(403).end();
       return;
     }
+    if (rel === "__native" || rel.startsWith("__native/")) {
+      res.writeHead(404).end();
+      return;
+    }
 
-    // 0. Info da sala/seed e músicas personalizadas das pastas musicas/ e music/
+    // 0. Info da sala/seed, API Steam Spacewar e músicas personalizadas das pastas musicas/ e music/
     if (rel === "api/info") {
-      res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
-      res.end(
-        JSON.stringify({
-          seed: room.seed,
-          players: room.playerCount,
-          maxPlayers: MAX_PLAYERS,
-        }),
-      );
+      const steamStatus = steamBridge!.getStatus();
+      sendJson(res, 200, {
+        seed: steamBridge!.getActiveSeed(),
+        players: steamStatus.mode === "steam_client" ? steamStatus.players : room.playerCount,
+        maxPlayers: MAX_PLAYERS,
+        steam: steamStatus,
+      });
+      return;
+    }
+    if (rel === "api/steam/status" && req.method === "GET") {
+      sendJson(res, 200, steamBridge!.getStatus());
+      return;
+    }
+    if (rel === "api/steam/reconnect" && req.method === "POST") {
+      sendJson(res, 200, steamBridge!.reconnect());
+      return;
+    }
+    if (rel === "api/steam/host" && req.method === "POST") {
+      try {
+        const body = await readJsonBody(req);
+        const visibility =
+          body.visibility === "private" || body.visibility === "friends" || body.visibility === "public"
+            ? body.visibility
+            : "public";
+        const hostName = typeof body.hostName === "string" ? body.hostName : undefined;
+        const reqSeed = typeof body.seed === "number" ? body.seed : undefined;
+        const status = await steamBridge!.hostLobby({ visibility, hostName, seed: reqSeed });
+        sendJson(res, 200, status);
+      } catch (err) {
+        sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) });
+      }
+      return;
+    }
+    if (rel === "api/steam/lobbies" && req.method === "GET") {
+      try {
+        const lobbies = await steamBridge!.listPublicLobbies();
+        sendJson(res, 200, { lobbies });
+      } catch (err) {
+        sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) });
+      }
+      return;
+    }
+    if (rel === "api/steam/join" && req.method === "POST") {
+      try {
+        const body = await readJsonBody(req);
+        const code = typeof body.code === "string" ? body.code : typeof body.lobbyId === "string" ? body.lobbyId : "";
+        const status = await steamBridge!.joinByCode(code);
+        sendJson(res, 200, status);
+      } catch (err) {
+        sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) });
+      }
+      return;
+    }
+    if (rel === "api/steam/leave" && req.method === "POST") {
+      sendJson(res, 200, steamBridge!.leaveLobby());
+      return;
+    }
+    if (rel === "api/steam/invite" && req.method === "POST") {
+      const ok = steamBridge!.openInviteDialog();
+      sendJson(res, ok ? 200 : 400, ok ? { ok: true } : { error: "Nenhuma sala Steam ativa para convidar." });
       return;
     }
     if (rel === "api/music") {
@@ -507,6 +833,32 @@ export async function startServer(opts: StartServerOptions) {
           fs.statSync(soundFile).isFile()
         ) {
           serveAudioWithRange(req, res, soundFile);
+          return;
+        }
+      }
+      res.writeHead(404).end();
+      return;
+    }
+    if (rel === "api/ambience") {
+      const sectors = listAmbienceTracks(
+        getAmbienceDirs(opts.diskOverrideDir),
+        getSoundDirs(opts.diskOverrideDir),
+      );
+      res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+      res.end(JSON.stringify({ folder: primaryAmbienceDir, sectors, sectorCount: Object.keys(sectors).length }));
+      return;
+    }
+    if (rel.startsWith("ambience/")) {
+      const relSub = rel.slice("ambience/".length);
+      for (const dir of getAmbienceDirs(opts.diskOverrideDir)) {
+        const ambFile = resolveInside(dir, relSub);
+        if (
+          ambFile &&
+          AUDIO_EXTS.has(path.extname(ambFile).toLowerCase()) &&
+          fs.existsSync(ambFile) &&
+          fs.statSync(ambFile).isFile()
+        ) {
+          serveAudioWithRange(req, res, ambFile);
           return;
         }
       }
@@ -589,9 +941,14 @@ export async function startServer(opts: StartServerOptions) {
     res.end("Servidor do jogo rodando. Cliente não compilado: use `npm run host` ou `npm run dev` (porta 5173).");
   });
 
-  const room = new GameRoom(seed, { friendlyFire });
   const wss = new WebSocketServer({ server, path: "/ws" });
-  wss.on("connection", (ws) => room.handleConnection(ws));
+  wss.on("connection", (ws) => {
+    if (steamBridge!.netMode === "steam_client") {
+      steamBridge!.handleClientBrowserSocket(ws);
+    } else {
+      room.handleConnection(ws);
+    }
+  });
 
   const maxAttempts = opts.openBrowser ? 10 : 0;
   const port = await listenWithRetry(server, startPort, maxAttempts);
@@ -602,8 +959,13 @@ export async function startServer(opts: StartServerOptions) {
     .filter((i): i is os.NetworkInterfaceInfo => !!i && i.family === "IPv4" && !i.internal)
     .map((i) => i.address);
 
-  console.log("\n  🌻 Capim Dourado — servidor LAN");
+  console.log("\n  🌻 Capim Dourado — servidor LAN / Steam");
   console.log(`  Seed da cidade: ${seed} | Fogo amigo: ${friendlyFire ? "sim" : "não"}`);
+  console.log(
+    initialSteam.available
+      ? `  Steam P2P: ativa via Spacewar (AppID ${initialSteam.appId}) — ${initialSteam.steamName}`
+      : `  Steam P2P: offline (${initialSteam.error ?? "modo LAN/Offline ativo"})`,
+  );
   console.log(`  Rádio MP3: coloque músicas em ${primaryMusicDir}`);
   console.log(`  Texturas:  coloque imagens em ${primaryTextureDir}`);
   console.log(`  Local:   http://localhost:${port}`);

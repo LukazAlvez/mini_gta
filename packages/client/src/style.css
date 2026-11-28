@@ -43,6 +43,143 @@ body.ui-cursor #game { cursor: auto; }
 .controls { margin-top: 18px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; text-align: left; font-size: 12px; color: #ffe9c0; }
 .controls b { color: #f9c80e; }
 
+/* ---------------- Steam Online Panel (Menu) */
+.steam-panel {
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  background: rgba(10, 16, 28, 0.72);
+  border: 1px solid rgba(102, 192, 244, 0.4);
+  border-radius: 7px;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.steam-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 900;
+  color: #cbe9ff;
+  letter-spacing: 0.4px;
+}
+.steam-header-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.steam-badge {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  background: rgba(148, 163, 184, 0.22);
+  color: #e2e8f0;
+  border: 1px solid rgba(148, 163, 184, 0.4);
+}
+.steam-badge.online {
+  background: rgba(34, 197, 94, 0.2);
+  color: #86efac;
+  border-color: rgba(34, 197, 94, 0.55);
+}
+.steam-badge.offline {
+  background: rgba(239, 68, 68, 0.18);
+  color: #fca5a5;
+  border-color: rgba(239, 68, 68, 0.45);
+}
+#steam-reconnect-btn {
+  padding: 2px 7px;
+  border-radius: 4px;
+  border: 1px solid rgba(102, 192, 244, 0.45);
+  background: rgba(27, 40, 56, 0.85);
+  color: #cbe9ff;
+  font-size: 12px;
+  cursor: pointer;
+}
+#steam-reconnect-btn:hover { background: rgba(42, 71, 94, 0.95); }
+.steam-hint { font-size: 11px; color: #b9d4ea; line-height: 1.35; }
+.steam-actions, .steam-session-card { display: flex; flex-direction: column; gap: 7px; }
+.steam-btn-row { display: flex; gap: 6px; flex-wrap: wrap; }
+.steam-join-row { display: flex; gap: 6px; align-items: stretch; }
+.steam-join-row input {
+  margin-top: 0;
+  flex: 1;
+  padding: 7px 9px;
+  font-size: 12px;
+  background: #fff8e6;
+  color: #3b1d0c;
+  border: 1px solid #8a3b12;
+  border-radius: 4px;
+}
+.steam-btn {
+  flex: 1;
+  min-width: 90px;
+  padding: 7px 9px;
+  border-radius: 4px;
+  border: 1px solid rgba(102, 192, 244, 0.45);
+  background: rgba(27, 40, 56, 0.9);
+  color: #e2f1ff;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.steam-btn:hover:not(:disabled) { background: rgba(44, 72, 102, 0.95); }
+.steam-btn:disabled { opacity: 0.55; cursor: default; }
+.steam-btn.primary {
+  background: rgba(29, 78, 216, 0.72);
+  border-color: #60a5fa;
+  color: #fff;
+}
+.steam-btn.primary:hover:not(:disabled) { background: rgba(37, 99, 235, 0.9); }
+.steam-btn.danger {
+  background: rgba(153, 27, 27, 0.75);
+  border-color: #f87171;
+  color: #fee2e2;
+}
+.steam-btn.danger:hover:not(:disabled) { background: rgba(185, 28, 28, 0.92); }
+.steam-join-row .steam-btn { flex: 0 0 auto; min-width: 82px; }
+.steam-lobbies-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 132px;
+  overflow-y: auto;
+  padding-top: 2px;
+}
+.steam-lobby-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(102, 192, 244, 0.25);
+  font-size: 11px;
+}
+.steam-lobby-item button {
+  padding: 4px 8px;
+  border-radius: 4px;
+  border: 1px solid #60a5fa;
+  background: rgba(37, 99, 235, 0.75);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.steam-lobby-item button:disabled { opacity: 0.5; cursor: default; }
+.steam-session-card {
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: rgba(20, 46, 74, 0.55);
+  border: 1px solid rgba(102, 192, 244, 0.45);
+}
+.steam-session-title { font-size: 12px; font-weight: 900; color: #f9c80e; }
+.steam-session-meta { font-size: 11px; color: #d6ecff; }
+
 /* ---------------- HUD */
 #hud { position: fixed; inset: 0; pointer-events: none; text-shadow: 2px 2px 0 rgba(0,0,0,.6); }
 #location { position: absolute; left: 20px; top: 18px; }

@@ -13,6 +13,7 @@ export * from "./physics/collision";
 export * from "./world/cityGen";
 export * from "./world/interiors";
 export * from "./net/protocol";
+export * from "./net/steamTypes";
 export * from "./systems/character";
 export * from "./systems/vehicle";
 export * from "./systems/combat";

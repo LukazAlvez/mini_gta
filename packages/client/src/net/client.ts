@@ -49,6 +49,7 @@ export function hermite(p0: number, v0: number, p1: number, v1: number, dt: numb
 
 export class NetClient {
   private ws: WebSocket | null = null;
+  private intentionalClose = false;
   private ring: BufferedSnapshot[] = [];
   private lastSnapTick = -1;
   private lastRecvMs = -1;
@@ -68,6 +69,8 @@ export class NetClient {
     handlers: NetHandlers,
     opts?: { requestedSeed?: number; profile?: JoinProfile },
   ) {
+    this.disconnect();
+    this.intentionalClose = false;
     this.resetBuffer();
     const proto = location.protocol === "https:" ? "wss:" : "ws:";
     const ws = new WebSocket(`${proto}//${location.host}/ws`);
@@ -107,6 +110,11 @@ export class NetClient {
     ws.onclose = () => {
       const wasConnected = this.connected;
       this.connected = false;
+      if (this.ws === ws) this.ws = null;
+      if (this.intentionalClose) {
+        this.intentionalClose = false;
+        return;
+      }
       if (wasConnected) handlers.onDisconnect();
       else handlers.onReject("Não foi possível conectar ao servidor.");
     };
@@ -114,6 +122,20 @@ export class NetClient {
     ws.onerror = () => {
       // onclose cuidará do callback
     };
+  }
+
+  disconnect() {
+    this.resetBuffer();
+    this.connected = false;
+    if (this.ws) {
+      this.intentionalClose = true;
+      try {
+        this.ws.close();
+      } catch {
+        // ignora
+      }
+      this.ws = null;
+    }
   }
 
   resetBuffer() {
@@ -146,7 +168,7 @@ export class NetClient {
       this.avgIntervalMs += (dtServ - this.avgIntervalMs) * 0.15;
       const jitter = Math.abs(dtRecv - dtServ);
       this.jitterMs += (jitter - this.jitterMs) * 0.2;
-      const targetDelay = clamp(this.avgIntervalMs * 1.4 + this.jitterMs * 1.2, 42, 105);
+      const targetDelay = clamp(this.avgIntervalMs * 1.4 + this.jitterMs * 1.2, 42, 180);
       this.renderDelayMs += (targetDelay - this.renderDelayMs) * 0.12;
     }
     this.lastRecvMs = recvMs;

@@ -80,6 +80,14 @@ Variáveis opcionais do servidor:
 - `SEED=123456` — fixa uma seed específica da ilha (padrão: aleatória a cada execução)
 - `FRIENDLY_FIRE=1` — ativa fogo amigo entre jogadores
 
+### 5. Multiplayer Online via Steam (Spacewar — AppID 480)
+Para jogar pela internet sem abrir portas no roteador nem usar VPN:
+1. Cada jogador abre o cliente da **Steam** logado em uma conta diferente e executa o **`CapimDourado.exe`** (ou `npm run dev` / `npm run host`) em seu próprio PC.
+2. No menu inicial (ou no celular **`P` → 👥 Galera & Steam**):
+   - **Host:** clique em **Criar Sala Steam** e compartilhe o código gerado (`CD-XXXX`) ou use **Convidar**.
+   - **Amigos:** cole o código `CD-XXXX` (ou busque em **Salas Públicas**) e clique em **Conectar**, depois em **Entrar na Sala Online**.
+3. O tráfego WebSocket é tunelado automaticamente por P2P / Steam Datagram Relay usando o AppID de teste **480 (Spacewar)**. Se a Steam estiver fechada, o jogo continua funcionando normalmente em modo LAN/Offline.
+
 ---
 
 ## Controles

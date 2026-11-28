@@ -15,8 +15,38 @@
       <div class="menu-box">
         <div class="menu-left">
           <h1>CAPIM<br /><span>DOURADO</span></h1>
-          <p class="subtitle">Palmas, Municípios, Vilas &amp; Rodovias · Coop LAN até 4 jogadores</p>
+          <p class="subtitle">Palmas, Municípios, Vilas &amp; Rodovias · Coop LAN &amp; Steam (4 jogadores)</p>
           <label>Seu nome<input id="name" maxlength="16" placeholder="Ex.: Tonhão" /></label>
+          <div id="steam-panel" class="steam-panel">
+            <div class="steam-header">
+              <span>🌐 STEAM ONLINE (SPACEWAR 480)</span>
+              <div class="steam-header-right">
+                <span id="steam-badge" class="steam-badge offline">verificando...</span>
+                <button id="steam-reconnect-btn" type="button" title="Reconectar à Steam">↻</button>
+              </div>
+            </div>
+            <div id="steam-hint" class="steam-hint">Abra a Steam para jogar online ou jogue normalmente na LAN.</div>
+            <div id="steam-actions" class="steam-actions hidden">
+              <div class="steam-btn-row">
+                <button id="steam-host-btn" type="button" class="steam-btn primary">📡 Criar Sala Steam</button>
+                <button id="steam-browse-btn" type="button" class="steam-btn">🔍 Salas Públicas</button>
+              </div>
+              <div class="steam-join-row">
+                <input id="steam-code-input" maxlength="64" placeholder="Código CD-XXXX ou ID da sala" />
+                <button id="steam-join-btn" type="button" class="steam-btn">Conectar</button>
+              </div>
+              <div id="steam-lobbies-list" class="steam-lobbies-list hidden"></div>
+            </div>
+            <div id="steam-session-card" class="steam-session-card hidden">
+              <div id="steam-session-title" class="steam-session-title"></div>
+              <div id="steam-session-meta" class="steam-session-meta"></div>
+              <div class="steam-btn-row">
+                <button id="steam-copy-btn" type="button" class="steam-btn hidden">📋 Copiar Código</button>
+                <button id="steam-invite-btn" type="button" class="steam-btn hidden">🎮 Convidar</button>
+                <button id="steam-leave-btn" type="button" class="steam-btn danger">✕ Sair</button>
+              </div>
+            </div>
+          </div>
           <button id="play">ENTRAR NO ESTADO</button>
           <p id="menu-error"></p>
           <div class="controls">
