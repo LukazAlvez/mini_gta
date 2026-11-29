@@ -77,6 +77,12 @@ export interface VoxelCharPoseState {
   jumpKind?: "idle" | "walk" | "run";
   aimPitch?: number;
   inMoto: boolean;
+  /** Sentado dentro de um carro com cockpit (GT-86 etc.) */
+  inCar?: boolean;
+  /** true = motorista (mãos no volante), false = passageiro (mãos no colo) */
+  isDriver?: boolean;
+  /** Valor de direção do volante (-1..1) para animar as mãos do motorista */
+  carSteer?: number;
   dead: boolean;
   deadRollSign: number;
   swimming?: boolean;
@@ -1035,6 +1041,18 @@ export function updateVoxelCharacterPose(rig: VoxelCharRig, s: VoxelCharPoseStat
     legRX = -0.10;
     kneeLZ = -1.16;
     kneeRZ = -1.16;
+  } else if (s.inCar) {
+    // Pose sentada dentro de carro: pernas para frente, joelhos dobrados ~90°
+    rig.facingRoot.rotation.x = 0;
+    pelvisY = 7.0 * VOX;
+    torsoRotZ = -0.06;       // levemente reclinado
+    headRotZ = 0.04;
+    legLZ = 1.68;            // coxa esticada para frente em direção aos pedais
+    legRZ = 1.68;
+    legLX = 0.06;            // pernas levemente abertas
+    legRX = -0.06;
+    kneeLZ = -0.28;          // joelho levemente dobrado (~16°), mantendo os pés acima do assoalho
+    kneeRZ = -0.28;
   } else if (s.swimming) {
     const swimPhase = s.elapsed * (s.running ? 7.5 : 5.2) + s.phaseOffset;
     rig.facingRoot.rotation.x = 0;
@@ -1614,6 +1632,24 @@ export function updateVoxelCharacterPose(rig: VoxelCharRig, s: VoxelCharPoseStat
     rig.elbowL.rotation.set(0, 0, 0.56);
     rig.armR.rotation.set(0.08, 0.18, 0.72);
     rig.elbowR.rotation.set(0, 0, 0.56);
+  } else if (s.inCar) {
+    rig.torsoGroup.rotation.set(torsoRotX, torsoRotY, torsoRotZ);
+    rig.headGroup.rotation.set(headRotX, headRotY, headRotZ);
+    if (s.isDriver) {
+      // Motorista: mãos ao volante — braços à frente acompanhando a direção
+      const st = s.carSteer ?? 0;
+      // Rotação dos braços simulando segurar o volante com steering
+      rig.armL.rotation.set(-0.12 - st * 0.18, -0.22, 0.82 + st * 0.12);
+      rig.elbowL.rotation.set(0, 0, 0.72 - st * 0.08);
+      rig.armR.rotation.set(0.12 - st * 0.18, 0.22, 0.82 - st * 0.12);
+      rig.elbowR.rotation.set(0, 0, 0.72 + st * 0.08);
+    } else {
+      // Passageiro: mãos no colo (pose relaxada)
+      rig.armL.rotation.set(0.08, -0.12, 0.38);
+      rig.elbowL.rotation.set(0, 0, 1.12);
+      rig.armR.rotation.set(-0.08, 0.12, 0.38);
+      rig.elbowR.rotation.set(0, 0, 1.12);
+    }
   } else if (s.swimming) {
     const swimPhase = s.elapsed * (s.running ? 7.5 : 5.2) + s.phaseOffset;
     rig.torsoGroup.rotation.set(torsoRotX, torsoRotY, torsoRotZ);

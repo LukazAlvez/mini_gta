@@ -16,6 +16,7 @@ import {
   getInteriorLayout,
   getWeaponAmmoGroup,
   isAtVehicleTrunk,
+  isBarInterior,
   MAP_H,
   MAP_W,
   MAX_PLAYERS,
@@ -51,6 +52,8 @@ import {
   type ShopKind,
   type WeatherKind,
 } from "@cc/shared";
+import { BilliardsManager } from "./billiardsManager";
+import type { BarJukeboxState, JukeboxClientAction } from "../../shared/src/net/protocol";
 
 const WEATHER_LABELS: Record<WeatherKind, string> = {
   clear: "Ensolarado",
@@ -108,6 +111,8 @@ export class GameRoom {
   private ownedHouses = new Map<string, string>();
   private ownedVehicles = new Map<string, string[]>();
   private exteriorReturn = new Map<number, { x: number; y: number; rot: number }>();
+  private billiards: BilliardsManager;
+  private barJukeboxes = new Map<string, BarJukeboxState>();
   private timer: NodeJS.Timeout | null = null;
   private stopped = false;
 
@@ -116,6 +121,37 @@ export class GameRoom {
     this.friendlyFire = !!opts.friendlyFire;
     this.onStateChange = opts.onStateChange;
     this.game = this.buildGame(initialSeed);
+    this.billiards = new BilliardsManager({
+      sendToPlayer: (playerId, msg) => {
+        const pl = this.players.get(playerId);
+        if (pl) this.send(pl.ws, msg);
+      },
+      broadcastToast: (text, color) => {
+        this.game.world.emitNet({ type: "toast", text, color });
+      },
+      getPlayerInfo: (playerId) => {
+        const pl = this.players.get(playerId);
+        if (!pl) return null;
+        const ent = this.game.world.get(pl.entityId);
+        if (!ent?.character || !ent.health) return null;
+        return {
+          name: pl.name,
+          color: pl.color,
+          money: ent.character.money,
+          interiorId: ent.character.interiorId ?? null,
+          alive: !ent.health.dead,
+        };
+      },
+      adjustPlayerMoney: (playerId, delta) => {
+        const pl = this.players.get(playerId);
+        if (!pl) return false;
+        const ent = this.game.world.get(pl.entityId);
+        if (!ent?.character) return false;
+        if (delta < 0 && ent.character.money < -delta) return false;
+        ent.character.money = clamp(ent.character.money + Math.round(delta), 0, 1_000_000);
+        return true;
+      },
+    });
   }
 
   private buildGame(seed: number): GameInstance {
@@ -152,6 +188,7 @@ export class GameRoom {
       }
       if (stepped > 0) {
         try {
+          this.billiards.checkPlayersPresence();
           this.broadcastSnapshot();
         } catch (err) {
           console.error("[room:snapshot]", err);
@@ -166,6 +203,7 @@ export class GameRoom {
 
   stop() {
     this.stopped = true;
+    this.billiards.dispose();
     if (this.timer) {
       clearTimeout(this.timer);
       this.timer = null;
@@ -368,6 +406,7 @@ export class GameRoom {
     const p: Player = { id, ws, name, color, appearance, entityId: ent.id, lastSeq: 0, ping: 0 };
     this.players.set(id, p);
     this.send(ws, { t: "welcome", playerId: id, seed: this.seed, tickRate: TICK_RATE, color });
+    this.send(ws, { t: "jukeboxSync", bars: Array.from(this.barJukeboxes.values()) });
     w.emitNet({ type: "toast", text: `${name} entrou no jogo`, color });
     console.log(`[+] ${name} entrou (${this.players.size}/${MAX_PLAYERS})`);
     this.onStateChange?.();
@@ -375,6 +414,7 @@ export class GameRoom {
   }
 
   private leave(p: Player) {
+    this.billiards.handlePlayerDisconnect(p.id);
     const w = this.game.world;
     const e = w.get(p.entityId);
     if (e) {
@@ -390,6 +430,7 @@ export class GameRoom {
 
   /** Reinicia o mundo com nova seed mantendo todos os jogadores conectados, dinheiro e inventário. */
   resetWorld(newSeed: number, requestedBy?: string) {
+    this.billiards.resetAll();
     const clean = sanitizeSeed(newSeed) ?? randomCitySeed();
     const oldWorld = this.game.world;
     const savedPlayers = [...this.players.values()].map((p) => {
@@ -682,6 +723,93 @@ export class GameRoom {
         this.handleTuneVehicle(p, msg.part, msg.value);
         break;
       }
+      case "billiards": {
+        this.billiards.handleAction(p.id, msg.action);
+        break;
+      }
+      case "jukebox": {
+        this.handleJukeboxAction(p, msg.action);
+        break;
+      }
+    }
+  }
+
+  private handleJukeboxAction(p: Player, action: JukeboxClientAction) {
+    const barId = action.barId;
+    if (!barId) return;
+    let state = this.barJukeboxes.get(barId);
+    if (!state) {
+      state = { barId, current: null, queue: [], playing: false, startedAt: Date.now(), pausedAtSec: 0 };
+      this.barJukeboxes.set(barId, state);
+    }
+    const now = Date.now();
+    switch (action.kind) {
+      case "play": {
+        const videoId = action.videoId.trim();
+        if (!videoId) return;
+        state.current = {
+          videoId,
+          title: (action.title ?? "Vídeo do YouTube").slice(0, 80),
+          addedBy: p.name,
+        };
+        state.playing = true;
+        state.startedAt = now;
+        state.pausedAtSec = 0;
+        break;
+      }
+      case "queue": {
+        const videoId = action.videoId.trim();
+        if (!videoId) return;
+        const track = {
+          videoId,
+          title: (action.title ?? "Vídeo do YouTube").slice(0, 80),
+          addedBy: p.name,
+        };
+        if (!state.current) {
+          state.current = track;
+          state.playing = true;
+          state.startedAt = now;
+          state.pausedAtSec = 0;
+        } else if (state.queue.length < 20) {
+          state.queue.push(track);
+        }
+        break;
+      }
+      case "toggle": {
+        if (!state.current) return;
+        if (state.playing) {
+          state.pausedAtSec = Math.max(0, (now - state.startedAt) / 1000);
+          state.playing = false;
+        } else {
+          state.startedAt = now - state.pausedAtSec * 1000;
+          state.playing = true;
+        }
+        break;
+      }
+      case "skip": {
+        if (state.queue.length > 0) {
+          state.current = state.queue.shift()!;
+          state.playing = true;
+          state.startedAt = now;
+          state.pausedAtSec = 0;
+        } else {
+          state.current = null;
+          state.playing = false;
+          state.pausedAtSec = 0;
+        }
+        break;
+      }
+      case "stop": {
+        state.current = null;
+        state.queue = [];
+        state.playing = false;
+        state.pausedAtSec = 0;
+        break;
+      }
+    }
+    const syncMsg = { t: "jukeboxSync" as const, bars: Array.from(this.barJukeboxes.values()) };
+    for (const pl of this.players.values()) {
+      this.send(pl.ws, syncMsg);
     }
   }
 
@@ -939,6 +1067,9 @@ export class GameRoom {
         const spId = targetId === "mercado" ? "mercado_agricola" : targetId;
         const pts = getAllServicePoints(w.map).filter((s) => s.id === spId);
         if (!pts.some((s) => Math.hypot(e.t.x - s.x, e.t.y - s.y) <= 8.5)) return;
+      } else if (isBarInterior(targetId)) {
+        const pts = getAllServicePoints(w.map).filter((s) => s.id === "bar" && s.interiorId === targetId);
+        if (!pts.some((s) => Math.hypot(e.t.x - s.x, e.t.y - s.y) <= 8.5)) return;
       } else {
         return;
       }
@@ -957,6 +1088,7 @@ export class GameRoom {
 
     if (msg.action === "exit") {
       if (c.interiorId == null) return;
+      this.billiards.handlePlayerLeave(p.id);
       const ret = this.exteriorReturn.get(e.id);
       this.exteriorReturn.delete(e.id);
       c.interiorId = null;

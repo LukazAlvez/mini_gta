@@ -1,5 +1,6 @@
 import type { CharacterAppearance } from "../content/appearance";
 import type { SandboxSavedEntry } from "../content/sandbox";
+import type { BilliardsClientAction, BilliardsServerPacket } from "../billiards/types";
 import type { AiComp, CharacterComp, Health, InputAction, Transform, VehicleComp, Velocity } from "../ecs/components";
 
 export const PROTOCOL_VERSION = 1;
@@ -76,7 +77,31 @@ export type ClientMsg =
   | { t: "buy_house"; houseId: string }
   | { t: "interior"; action: "enter" | "exit" | "rest" | "spawn_garage_car"; interiorId?: string; defId?: string }
   | { t: "vehicle_action"; action: "tow_toggle" | "fork_grab" | "fork_up" | "fork_down" | "tractor_farm" }
-  | { t: "tune_vehicle"; part: string; value: number | string | null };
+  | { t: "tune_vehicle"; part: string; value: number | string | null }
+  | { t: "billiards"; action: BilliardsClientAction }
+  | { t: "jukebox"; action: JukeboxClientAction };
+
+export interface JukeboxTrack {
+  videoId: string;
+  title: string;
+  addedBy: string;
+}
+
+export interface BarJukeboxState {
+  barId: string;
+  current: JukeboxTrack | null;
+  queue: JukeboxTrack[];
+  playing: boolean;
+  startedAt: number;
+  pausedAtSec: number;
+}
+
+export type JukeboxClientAction =
+  | { kind: "play"; barId: string; videoId: string; title?: string }
+  | { kind: "queue"; barId: string; videoId: string; title?: string }
+  | { kind: "toggle"; barId: string }
+  | { kind: "skip"; barId: string }
+  | { kind: "stop"; barId: string };
 
 export type WeatherKind = "clear" | "cloudy" | "rain" | "storm";
 
@@ -227,4 +252,6 @@ export type ServerMsg =
       farmPlots?: FarmPlotNetState[];
       properties?: PropertyState;
     }
+  | { t: "billiards"; packet: BilliardsServerPacket }
+  | { t: "jukeboxSync"; bars: BarJukeboxState[] }
   | { t: "pong"; time: number };

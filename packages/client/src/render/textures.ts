@@ -721,6 +721,38 @@ export function getFacadeTexture(style: BuildingStyle, wallColor: string): THREE
       ctx.fillRect(45, 46, 4, 4);
       ctx.fillStyle = "#311b92";
       ctx.fillRect(29, 36, 6, 24);
+    } else if (style === "bar") {
+      // Fachada acolhedora de Bar / Boteco brasileiro com tijolinho, toldo e letreiro neon
+      ctx.fillStyle = "rgba(0,0,0,0.22)";
+      ctx.fillRect(0, 34, 64, 24);
+      for (let row = 0; row < 4; row++) {
+        for (let col = 0; col < 8; col++) {
+          ctx.fillStyle = (row + col) % 2 === 0 ? "rgba(180,83,9,0.28)" : "rgba(120,53,15,0.28)";
+          ctx.fillRect(col * 8, 36 + row * 6, 7, 5);
+        }
+      }
+      // Placa superior BAR / SINUCA
+      ctx.fillStyle = "#18181b";
+      ctx.fillRect(8, 5, 48, 13);
+      ctx.fillStyle = "#f59e0b";
+      ctx.fillRect(10, 7, 44, 9);
+      ctx.fillStyle = "#14532d";
+      ctx.fillRect(12, 9, 40, 5);
+      // Toldo listrado âmbar e verde escuro
+      for (let x = 0; x < 64; x += 8) {
+        ctx.fillStyle = (x / 8) % 2 === 0 ? "#d97706" : "#14532d";
+        ctx.fillRect(x, 21, 8, 9);
+      }
+      ctx.fillStyle = "rgba(0,0,0,0.28)";
+      ctx.fillRect(0, 30, 64, 3);
+      // Janelas aconchegantes e porta de madeira dupla
+      drawWindow(6, 36, 17, 16, "#451a03", "#78350f");
+      drawWindow(41, 36, 17, 16, "#451a03", "#78350f");
+      ctx.fillStyle = "#451a03";
+      ctx.fillRect(26, 34, 12, 26);
+      ctx.fillStyle = "#f59e0b";
+      ctx.fillRect(28, 38, 3, 8);
+      ctx.fillRect(33, 38, 3, 8);
     }
   });
   facadeCache.set(key, tex);
@@ -812,6 +844,16 @@ export function getFacadeEmissiveTexture(style: BuildingStyle, wallColor: string
       ctx.fillRect(10, 9, 44, 5);
       glowWin(6, 36, 22, 22, "#e08bf0");
       glowWin(36, 36, 22, 22, "#f9d66b");
+    } else if (style === "bar") {
+      ctx.fillStyle = "#fbbf24";
+      ctx.fillRect(10, 7, 44, 9);
+      ctx.fillStyle = "#22c55e";
+      ctx.fillRect(14, 9, 36, 5);
+      glowWin(6, 36, 17, 16, "#ffb74d");
+      glowWin(41, 36, 17, 16, "#ffb74d");
+      ctx.fillStyle = "#fbbf24";
+      ctx.fillRect(28, 38, 3, 8);
+      ctx.fillRect(33, 38, 3, 8);
     }
   });
   facadeEmissiveCache.set(key, tex);

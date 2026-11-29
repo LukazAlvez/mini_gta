@@ -43,7 +43,8 @@ export type BuildingStyle =
   | "hospital"
   | "posto"
   | "feira"
-  | "boutique";
+  | "boutique"
+  | "bar";
 
 export interface Building {
   /** em tiles */
@@ -1860,6 +1861,17 @@ function buildMasterRegionalMap(): CityMap {
   addBuilding(185, 540, 8, 6, 7.0, "#e0f2fe", "#0284c7", "shop");
   zones.push({ id: "concessionaria", name: "Concessionária Capim Motors", x: 183 * TILE, y: 539 * TILE, w: 12 * TILE, h: 14 * TILE });
 
+  // Bares da Capital (Centro & Orla Graciosa)
+  fill(165, 497, 177, 511, T.Plaza);
+  setGrimeRect(164, 496, 178, 512, 4);
+  addBuilding(167, 498, 8, 6, 5.8, "#7c2d12", "#b45309", "bar");
+  zones.push({ id: "bar_centro", name: "Boteco do Cerrado", x: 165 * TILE, y: 497 * TILE, w: 12 * TILE, h: 14 * TILE });
+
+  fill(69, 497, 77, 511, T.Plaza);
+  setGrimeRect(68, 496, 78, 512, 4);
+  addBuilding(70, 499, 6, 5, 5.4, "#0f766e", "#f59e0b", "bar");
+  zones.push({ id: "bar_orla", name: "Bar da Orla Graciosa", x: 69 * TILE, y: 497 * TILE, w: 8 * TILE, h: 14 * TILE });
+
   fill(165, 559, 177, 573, T.Plaza);
   addBuilding(168, 561, 6, 5, 5.2, "#fef3c7", "#b45309", "house");
   zones.push({ id: "casa_centro", name: "Casa do Centro", x: 165 * TILE, y: 559 * TILE, w: 12 * TILE, h: 14 * TILE });
@@ -2029,7 +2041,9 @@ function buildMasterRegionalMap(): CityMap {
   respawnPoints.push({ x: 184 * TILE, y: 154 * TILE, rot: 0 });
 
   populateBlock(178, 114, 194, 133, "nobre", 0.03);
-  populateBlock(155, 114, 170, 133, "periferia", 0.78);
+  fill(155, 115, 166, 132, T.Plaza);
+  addBuilding(156, 117, 7, 6, 5.5, "#7f1d1d", "#92400e", "bar");
+  zones.push({ id: "bar_porto", name: "Bar do Porto", x: 155 * TILE, y: 115 * TILE, w: 11 * TILE, h: 17 * TILE });
   fill(178, 165, 194, 182, T.Plaza);
   addBuilding(181, 167, 7, 5, 5.2, "#fde68a", "#0f766e", "house");
   houses.push({
@@ -2271,7 +2285,9 @@ function buildMasterRegionalMap(): CityMap {
   populateBlock(862, 244, 876, 262, "nobre", 0.04);
   populateBlock(883, 244, 897, 262, "nobre", 0.04);
   populateBlock(903, 244, 917, 262, "municipio", 0.18);
-  populateBlock(903, 270, 917, 288, "municipio", 0.2);
+  fill(903, 270, 917, 288, T.Plaza);
+  addBuilding(905, 272, 8, 6, 5.6, "#78350f", "#d97706", "bar");
+  zones.push({ id: "bar_paraiso", name: "Boteco Paraíso", x: 903 * TILE, y: 270 * TILE, w: 14 * TILE, h: 18 * TILE });
   populateBlock(862, 294, 876, 310, "industrial", 0.5);
   fill(883, 294, 897, 310, T.Plaza);
   addBuilding(886, 296, 7, 5, 5.0, "#ffedd5", "#9a3412", "house");
@@ -2317,7 +2333,9 @@ function buildMasterRegionalMap(): CityMap {
   );
   populateBlock(847, 615, 863, 633, "vila", 0.08);
   populateBlock(869, 615, 883, 633, "vila", 0.08);
-  populateBlock(847, 639, 863, 658, "vila", 0.12);
+  fill(847, 639, 863, 658, T.Plaza);
+  addBuilding(850, 641, 8, 6, 5.4, "#451a03", "#15803d", "bar");
+  zones.push({ id: "bar_taquarucu", name: "Bar da Serra", x: 847 * TILE, y: 639 * TILE, w: 16 * TILE, h: 19 * TILE });
   populateBlock(847, 665, 863, 684, "periferia", 0.7);
   fill(869, 665, 883, 684, T.Plaza);
   addBuilding(872, 667, 8, 5, 5.2, "#fff8eb", "#d62828", "posto");
@@ -3611,6 +3629,11 @@ export function getAmbientSectorCandidates(
       pushUnique("casa");
       pushUnique("interior");
       pushUnique("residencial");
+    } else if (interiorId.startsWith("bar_")) {
+      pushUnique(interiorId);
+      pushUnique("bar");
+      pushUnique("boteco");
+      pushUnique("interior");
     } else {
       pushUnique(interiorId);
       pushUnique("interior");
@@ -3742,10 +3765,12 @@ export type ServicePointId =
   | "lab_clandestino"
   | "contato_ilicito"
   | "concessionaria"
+  | "bar"
   | "casa";
 
 export interface ServicePoint {
   id: ServicePointId;
+  interiorId?: string;
   name: string;
   x: number;
   y: number;
@@ -3794,6 +3819,10 @@ export function getServicePoints(map: CityMap): ServicePoint[] {
   if (orla) {
     list.push({ id: "comida_orla", name: "Quiosque da Orla (R$ 25)", x: orla.x, y: orla.y, radius: 5.2, color: "#14b8a6" });
   }
+  list.push(
+    { id: "bar", interiorId: "bar_centro", name: "Boteco do Cerrado", x: 171 * TILE, y: 506.5 * TILE, radius: 4.8, color: "#f59e0b" },
+    { id: "bar", interiorId: "bar_orla", name: "Bar da Orla Graciosa", x: 73 * TILE, y: 506.5 * TILE, radius: 4.8, color: "#f59e0b" },
+  );
   return list;
 }
 
@@ -3810,6 +3839,9 @@ export function getAllServicePoints(map: CityMap): ServicePoint[] {
     if (pt) list.push({ id, name, x: pt.x, y: pt.y, radius, color });
   }
   list.push(
+    { id: "bar", interiorId: "bar_porto", name: "Bar do Porto", x: 159.5 * TILE, y: 125.5 * TILE, radius: 4.8, color: "#f59e0b" },
+    { id: "bar", interiorId: "bar_paraiso", name: "Boteco Paraíso", x: 909 * TILE, y: 280.5 * TILE, radius: 4.8, color: "#f59e0b" },
+    { id: "bar", interiorId: "bar_taquarucu", name: "Bar da Serra", x: 854 * TILE, y: 649.5 * TILE, radius: 4.8, color: "#f59e0b" },
     { id: "mercado_agricola", name: "Feira & Mercado de Paraíso", x: 889.5 * TILE, y: 281 * TILE, radius: 5.5, color: "#84cc16" },
     { id: "armas", name: "Conveniência & Armas (Porto Nacional)", x: 161 * TILE, y: 147 * TILE, radius: 4.2, color: "#ef4444" },
     { id: "armas", name: "Conveniência & Armas (Paraíso)", x: 868 * TILE, y: 278 * TILE, radius: 4.2, color: "#ef4444" },

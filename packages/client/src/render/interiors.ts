@@ -1,6 +1,9 @@
 import * as THREE from "three";
 import {
+  getBarInteriorDef,
   getInteriorLayout,
+  isBarInterior,
+  type BarInteriorId,
   type CharacterAppearance,
   type ContentRegistry,
 } from "@cc/shared";
@@ -1089,9 +1092,263 @@ function buildHouse(b: InteriorBuilder) {
   b.addBox(0.55, 0.55, 0.2, 0, 0.95, -3.3, b.makeMat({ color: 0xfacc15, emissive: 0xeab308, emissiveIntensity: 0.5 }));
 }
 
+function buildBar(b: InteriorBuilder, interiorId: BarInteriorId) {
+  const def = getBarInteriorDef(interiorId);
+  const accentHex = def?.accentHex ?? 0xf59e0b;
+  const feltHex = def?.feltHex ?? 0x166534;
+  const signTitle = def?.signTitle ?? "BOTECO DO CERRADO";
+  const accentCss = "#" + accentHex.toString(16).padStart(6, "0");
+
+  // Piso de tábuas de madeira rústica (15.4m x 11.4m; útil -7.5..+7.5 x -5.5..+5.5)
+  const floorTex = b.makeCanvasTex(
+    256,
+    256,
+    (ctx, w, h) => {
+      ctx.fillStyle = "#5c3419";
+      ctx.fillRect(0, 0, w, h);
+      for (let row = 0; row < 8; row++) {
+        const y = row * 32;
+        ctx.fillStyle = row % 2 === 0 ? "#6b3e20" : "#532f17";
+        ctx.fillRect(0, y + 1, w, 30);
+        ctx.fillStyle = "rgba(0,0,0,0.28)";
+        ctx.fillRect(0, y, w, 2);
+        const splitX = ((row * 73) % 180) + 32;
+        ctx.fillRect(splitX, y, 2, 32);
+      }
+    },
+    [4, 3],
+  );
+  const floorMat = b.makeMat({ map: floorTex, roughness: 0.78, metalness: 0.04 });
+  const wallMat = b.makeMat({ color: 0x2a1810, roughness: 0.88 });
+  const wainscotMat = b.makeMat({ color: 0x451a03, roughness: 0.72 });
+  const trimMat = b.makeMat({ color: 0x1c120c, roughness: 0.5, metalness: 0.2 });
+  const mahoganyMat = b.makeMat({ color: 0x5c2411, roughness: 0.42, metalness: 0.08 });
+  const brassMat = b.makeMat({ color: 0xd9a441, roughness: 0.28, metalness: 0.85 });
+  const chromeMat = b.makeMat({ color: 0xe2e8f0, roughness: 0.22, metalness: 0.88 });
+
+  b.addBox(15.4, 0.24, 11.4, 0, -0.12, 0, floorMat, { receiveShadow: true });
+
+  // Paredes (Norte, Oeste, Leste)
+  b.addBox(15.6, 4.1, 0.4, 0, 2.05, -5.5, wallMat, { receiveShadow: true });
+  b.addBox(0.4, 4.1, 11.2, -7.55, 2.05, 0, wallMat, { receiveShadow: true });
+  b.addBox(0.4, 4.1, 11.2, 7.55, 2.05, 0, wallMat, { receiveShadow: true });
+
+  // Lambril inferior e molduras
+  b.addBox(14.8, 1.1, 0.08, 0, 0.55, -5.28, wainscotMat, { receiveShadow: true });
+  b.addBox(0.08, 1.1, 10.6, -7.32, 0.55, 0, wainscotMat, { receiveShadow: true });
+  b.addBox(0.08, 1.1, 10.6, 7.32, 0.55, 0, wainscotMat, { receiveShadow: true });
+  b.addBox(15.0, 0.16, 0.2, 0, 3.96, -5.28, trimMat);
+  b.addBox(0.2, 0.16, 10.8, -7.32, 3.96, 0, trimMat);
+  b.addBox(0.2, 0.16, 10.8, 7.32, 3.96, 0, trimMat);
+
+  // Entrada sul com batentes baixos e tapete de saída (z = 4.5)
+  const glassFrameMat = b.makeMat({ color: 0x292524, roughness: 0.45, metalness: 0.4 });
+  const glassPaneMat = b.makeMat({ color: 0xfde68a, roughness: 0.2, transparent: true, opacity: 0.2 });
+  for (const side of [-1, 1]) {
+    b.addBox(4.7, 0.18, 0.24, side * 4.85, 0.09, 5.36, glassFrameMat);
+    b.addBox(4.6, 1.0, 0.08, side * 4.85, 0.68, 5.36, glassPaneMat);
+    b.addBox(0.18, 1.3, 0.26, side * 2.45, 0.65, 5.36, glassFrameMat, { castShadow: true });
+  }
+  const exitTex = b.makeCanvasTex(256, 128, (ctx, w, h) => {
+    ctx.fillStyle = "#111827";
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = "#22c55e";
+    ctx.lineWidth = 10;
+    ctx.strokeRect(8, 8, w - 16, h - 16);
+    ctx.fillStyle = "#dcfce7";
+    ctx.font = "bold 36px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("SAÍDA · [E]", w / 2, h / 2 + 2);
+  });
+  b.addBox(
+    2.4,
+    0.05,
+    1.25,
+    0,
+    0.025,
+    4.5,
+    b.makeMat({ map: exitTex, roughness: 0.75, emissive: 0x14532d, emissiveIntensity: 0.35 }),
+    { receiveShadow: true },
+  );
+
+  // Letreiro Neon do Bar na parede norte (bem acima do garçom)
+  const signTex = b.makeCanvasTex(768, 160, (ctx, w, h) => {
+    ctx.fillStyle = "#110b08";
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = accentCss;
+    ctx.lineWidth = 10;
+    ctx.strokeRect(8, 8, w - 16, h - 16);
+    ctx.fillStyle = "#fef3c7";
+    ctx.font = "900 50px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(signTitle, w / 2, 74);
+    ctx.fillStyle = accentCss;
+    ctx.font = "bold 24px sans-serif";
+    ctx.fillText("🎱 SINUCA REAL · BAR & BOTECO", w / 2, 122);
+  });
+  b.addBox(5.6, 1.15, 0.14, 0, 3.2, -5.22, trimMat, { castShadow: true });
+  b.addBox(
+    5.4,
+    0.98,
+    0.06,
+    0,
+    3.2,
+    -5.14,
+    b.makeMat({ map: signTex, emissiveMap: signTex, emissive: 0xffffff, emissiveIntensity: 0.7, roughness: 0.3 }),
+  );
+
+  // Balcão traseiro (x: -3.4..+3.4, z: -3.75..-2.65)
+  b.addBox(6.8, 1.05, 1.05, 0, 0.525, -3.2, mahoganyMat, { castShadow: true, receiveShadow: true });
+  b.addBox(7.0, 0.1, 1.18, 0, 1.08, -3.2, b.makeMat({ color: 0x292524, roughness: 0.25, metalness: 0.2 }), {
+    castShadow: true,
+    receiveShadow: true,
+  });
+  b.addBox(6.85, 0.08, 0.1, 0, 0.14, -2.63, brassMat); // descanso de pé no balcão
+
+  // Chopeira cromada & copos no balcão
+  b.addBox(0.32, 0.45, 0.26, -1.6, 1.34, -3.2, chromeMat, { castShadow: true });
+  b.addCyl(0.05, 0.05, 0.24, 8, -1.6, 1.62, -3.15, brassMat);
+  for (let gx = 1.2; gx <= 2.3; gx += 0.35) {
+    b.addCyl(0.06, 0.05, 0.16, 8, gx, 1.2, -3.1, b.makeMat({ color: 0xfbbf24, roughness: 0.2, transparent: true, opacity: 0.85 }));
+  }
+
+  // Prateleira iluminada de garrafas atrás do garçom (z = -5.1)
+  b.addBox(4.8, 0.08, 0.35, 0, 1.5, -5.06, mahoganyMat);
+  b.addBox(4.8, 0.08, 0.35, 0, 2.08, -5.06, mahoganyMat);
+  const bottleColors = [0x22c55e, 0xf59e0b, 0xef4444, 0x38bdf8, 0xa855f7, 0x84cc16, 0xfbbf24];
+  for (let i = 0; i < 11; i++) {
+    const bx = -2.1 + i * 0.42;
+    const bMat = b.makeMat({ color: bottleColors[i % bottleColors.length], roughness: 0.18, metalness: 0.12 });
+    b.addCyl(0.055, 0.065, 0.34, 8, bx, 1.71, -5.05, bMat);
+    b.addCyl(0.05, 0.06, 0.32, 8, bx, 2.28, -5.05, bMat);
+  }
+
+  // =========================================================================
+  // MESA DE SINUCA 3D VOXEL NO SALÃO (centro: x=0, z=0.45; box: -1.7..1.7 x -0.4..1.3)
+  // =========================================================================
+  const poolCenterZ = 0.45;
+  const feltMat = b.makeMat({ color: feltHex, roughness: 0.92, metalness: 0.0 });
+  const darkPocketMat = b.makeMat({ color: 0x09090b, roughness: 0.95 });
+
+  // Anel luminoso sutil no chão indicando que pode apertar [E] na mesa
+  const haloRingGeo = b.trackGeo(new THREE.RingGeometry(2.15, 2.32, 48));
+  haloRingGeo.rotateX(-Math.PI / 2);
+  const haloMesh = new THREE.Mesh(
+    haloRingGeo,
+    b.makeMat({
+      color: accentHex,
+      emissive: accentHex,
+      emissiveIntensity: 0.85,
+      transparent: true,
+      opacity: 0.52,
+      side: THREE.DoubleSide,
+    }),
+  );
+  haloMesh.position.set(0, 0.02, poolCenterZ);
+  b.group.add(haloMesh);
+  b.onUpdate((elapsed) => {
+    haloMesh.scale.setScalar(1 + Math.sin(elapsed * 3.2) * 0.03);
+  });
+
+  // Base, pernas torneadas e gabinete de mogno
+  for (const lx of [-1.35, 1.35]) {
+    for (const lz of [-0.62, 0.62]) {
+      b.addBox(0.24, 0.68, 0.24, lx, 0.34, poolCenterZ + lz, trimMat, { castShadow: true });
+      b.addBox(0.28, 0.08, 0.28, lx, 0.04, poolCenterZ + lz, brassMat);
+    }
+  }
+  b.addBox(3.15, 0.24, 1.5, 0, 0.72, poolCenterZ, mahoganyMat, { castShadow: true, receiveShadow: true });
+  // Bordas (tabelas) e feltro
+  b.addBox(3.38, 0.14, 1.7, 0, 0.88, poolCenterZ, mahoganyMat, { castShadow: true, receiveShadow: true });
+  b.addBox(3.04, 0.06, 1.36, 0, 0.93, poolCenterZ, feltMat, { receiveShadow: true });
+  // 6 caçapas
+  for (const px of [-1.45, 0, 1.45]) {
+    for (const pz of [-0.62, 0.62]) {
+      b.addCyl(0.085, 0.085, 0.08, 10, px, 0.94, poolCenterZ + pz, darkPocketMat);
+    }
+  }
+  // Bola branca + triângulo de bolas decorativas sobre a mesa
+  b.addBox(0.09, 0.09, 0.09, -0.78, 1.005, poolCenterZ, b.makeMat({ color: 0xf8fafc, roughness: 0.15 }), { castShadow: true });
+  const rackColors = [0xeab308, 0x1d4ed8, 0xdc2626, 0x111827, 0x16a34a, 0x6d28d9, 0xea580c];
+  let bIdx = 0;
+  for (let row = 0; row < 4; row++) {
+    for (let col = 0; col <= row; col++) {
+      const bx = 0.45 + row * 0.095;
+      const bz = poolCenterZ + (col - row * 0.5) * 0.105;
+      b.addBox(0.085, 0.085, 0.085, bx, 1.002, bz, b.makeMat({ color: rackColors[bIdx % rackColors.length], roughness: 0.2 }));
+      bIdx++;
+    }
+  }
+  // Taco apoiado na tabela
+  b.addBox(1.5, 0.04, 0.04, -0.25, 0.985, poolCenterZ + 0.72, b.makeMat({ color: 0xe3c396, roughness: 0.4 }), { ry: 0.06 });
+
+  // Luminária pendente clássica de sinuca acima da mesa
+  b.addBox(2.3, 0.28, 0.75, 0, 3.28, poolCenterZ, b.makeMat({ color: 0x15803d, emissive: 0x14532d, emissiveIntensity: 0.4, roughness: 0.35 }), {
+    castShadow: true,
+  });
+  b.addBox(1.9, 0.08, 0.45, 0, 3.12, poolCenterZ, b.makeMat({ color: 0xfef3c7, emissive: 0xfde68a, emissiveIntensity: 1.4 }));
+  b.addCyl(0.025, 0.025, 0.9, 6, -0.75, 3.85, poolCenterZ, brassMat);
+  b.addCyl(0.025, 0.025, 0.9, 6, 0.75, 3.85, poolCenterZ, brassMat);
+
+  // Suporte de tacos na parede leste
+  b.addBox(0.12, 0.12, 1.5, 7.22, 1.8, -1.2, mahoganyMat);
+  b.addBox(0.12, 0.12, 1.5, 7.22, 0.65, -1.2, mahoganyMat);
+  for (let c = 0; c < 4; c++) {
+    b.addBox(0.04, 1.25, 0.04, 7.16, 1.25, -1.65 + c * 0.3, b.makeMat({ color: 0xdeb887, roughness: 0.45 }));
+  }
+
+  // Mesas de boteco e banquetas laterais (Oeste x=-6.2, Leste x=+6.2, z=-1.3 e +1.3)
+  const seatMat = b.makeMat({ color: 0x991b1b, roughness: 0.7 });
+  for (const side of [-1, 1]) {
+    const tx = side * 6.2;
+    for (const tz of [-1.25, 1.25]) {
+      b.addCyl(0.55, 0.55, 0.08, 12, tx, 0.8, tz, mahoganyMat, { castShadow: true });
+      b.addCyl(0.08, 0.08, 0.78, 8, tx, 0.39, tz, trimMat);
+      b.addCyl(0.32, 0.35, 0.06, 10, tx, 0.03, tz, trimMat);
+      for (const sOff of [-0.72, 0.72]) {
+        b.addCyl(0.2, 0.2, 0.1, 10, tx, 0.56, tz + sOff, seatMat, { castShadow: true });
+        b.addCyl(0.05, 0.05, 0.52, 8, tx, 0.26, tz + sOff, trimMat);
+      }
+    }
+  }
+
+  // PC + Caixas de Som (YouTube) no canto Noroeste (-6.3, -4.6)
+  const darkMat = b.makeMat({ color: 0x18181b, roughness: 0.7 });
+  const speakerConeMat = b.makeMat({ color: 0x3f3f46, roughness: 0.5 });
+  // Mesa do PC
+  b.addBox(1.5, 0.78, 0.75, -6.3, 0.39, -4.65, mahoganyMat, { castShadow: true });
+  // Monitor + tela acesa
+  b.addBox(0.76, 0.48, 0.06, -6.3, 1.06, -4.72, darkMat, { castShadow: true });
+  b.addBox(0.68, 0.40, 0.02, -6.3, 1.06, -4.68, b.makeMat({ color: 0xdc2626, emissive: 0xef4444, emissiveIntensity: 0.75 }));
+  b.addBox(0.12, 0.14, 0.10, -6.3, 0.85, -4.72, darkMat);
+  // Teclado e gabinete
+  b.addBox(0.45, 0.03, 0.16, -6.3, 0.80, -4.48, darkMat);
+  b.addBox(0.22, 0.42, 0.42, -5.75, 0.99, -4.65, darkMat, { castShadow: true });
+  // Duas caixas de som estéreo
+  for (const sx of [-6.9, -5.45]) {
+    b.addBox(0.32, 0.56, 0.30, sx, 1.06, -4.65, darkMat, { castShadow: true });
+    b.addBox(0.20, 0.20, 0.03, sx, 0.96, -4.49, speakerConeMat);
+    b.addBox(0.12, 0.12, 0.03, sx, 1.18, -4.49, speakerConeMat);
+  }
+
+  // TV ligada na parede Nordeste (+5.8, -5.2)
+  b.addBox(1.8, 1.05, 0.12, 5.8, 2.45, -5.24, trimMat, { castShadow: true });
+  b.addBox(1.66, 0.92, 0.06, 5.8, 2.45, -5.17, b.makeMat({ color: 0x0c4a6e, emissive: 0x0284c7, emissiveIntensity: 0.55 }));
+
+  // Iluminação quente de boteco + foco sobre a sinuca
+  const poolLight = new THREE.PointLight(0xfff1c9, 3.0, 18, 1.2);
+  poolLight.position.set(0, 2.95, poolCenterZ);
+  const barBackLight = new THREE.PointLight(accentHex, 1.8, 14, 1.4);
+  barBackLight.position.set(0, 2.8, -3.9);
+  const warmFill = new THREE.PointLight(0xfde68a, 1.2, 22, 1.5);
+  warmFill.position.set(-4.5, 3.3, 1.5);
+  b.group.add(poolLight, barBackLight, warmFill);
+}
+
 /**
  * Constrói o cenário 3D em voxel e móveis detalhados para o interior selecionado.
- * Para lojas, não gera boneco estático: o balconista é um NPC real do jogo.
+ * Para lojas e bares, não gera boneco estático: o atendente/garçom é um NPC real do jogo.
  */
 export function buildInteriorMesh(interiorId: string, content: ContentRegistry): InteriorSceneHandle {
   const b = new InteriorBuilder();
@@ -1099,6 +1356,8 @@ export function buildInteriorMesh(interiorId: string, content: ContentRegistry):
 
   if (layout.isHouse) {
     buildHouse(b);
+  } else if (isBarInterior(interiorId)) {
+    buildBar(b, interiorId);
   } else if (interiorId === "concessionaria") {
     buildConcessionaria(b, content);
   } else if (interiorId === "armas") {

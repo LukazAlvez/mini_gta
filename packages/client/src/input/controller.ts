@@ -22,6 +22,7 @@ export interface InputOverlayHooks {
   isShopOpen?: () => boolean;
   isQuickChatOpen?: () => boolean;
   isDialogueOpen?: () => boolean;
+  isBilliardsOpen?: () => boolean;
   onDialogueKey?: (code: string) => boolean;
   onUiHoverChange?: () => void;
   isThirdPerson?: () => boolean;
@@ -31,7 +32,7 @@ export interface InputOverlayHooks {
   isAnyUiOpen?: () => boolean;
 }
 
-const UI_INTERACT_SELECTOR = "#phone-root, #fullmap-root, #wardrobe-root, #shop-root, #tuning-root, #quickchat-root, #builder-root, #dialogue-root, #phone-btn, #chat, #chat-wrap";
+const UI_INTERACT_SELECTOR = "#phone-root, #fullmap-root, #wardrobe-root, #shop-root, #tuning-root, #quickchat-root, #builder-root, #dialogue-root, #billiards-root, #phone-btn, #chat, #chat-wrap";
 
 function isUiEventTarget(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest(UI_INTERACT_SELECTOR) !== null;
@@ -320,7 +321,8 @@ export class InputController {
       this.hooks.isMapOpen?.() ||
       this.hooks.isWardrobeOpen?.() ||
       this.hooks.isShopOpen?.() ||
-      this.hooks.isDialogueOpen?.()
+      this.hooks.isDialogueOpen?.() ||
+      this.hooks.isBilliardsOpen?.()
     );
   }
 
@@ -342,7 +344,14 @@ export class InputController {
       }
     }
 
-    if (this.hooks.isWardrobeOpen?.() || this.hooks.isShopOpen?.() || this.hooks.isDialogueOpen?.()) return;
+    if (
+      this.hooks.isWardrobeOpen?.() ||
+      this.hooks.isShopOpen?.() ||
+      this.hooks.isDialogueOpen?.() ||
+      this.hooks.isBilliardsOpen?.()
+    ) {
+      return;
+    }
 
     if (e.code === "KeyM" && !e.repeat) {
       e.preventDefault();

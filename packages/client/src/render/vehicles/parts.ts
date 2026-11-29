@@ -34,6 +34,13 @@ export interface VehicleVisual {
   neonLight?: THREE.PointLight;
   appliedTuningKey?: string;
   installAnim?: { partGroup: THREE.Object3D; timer: number; duration: number };
+  cockpit?: {
+    seatEyeLocal: THREE.Vector3;
+    passengerEyeLocal?: THREE.Vector3;
+    rearLeftEyeLocal?: THREE.Vector3;
+    rearRightEyeLocal?: THREE.Vector3;
+    updateCockpit?: (steer: number, speedKmh: number, gear: string, rpmRatio: number, wrecked: boolean) => void;
+  };
   wrecked: boolean;
   kind: "car" | "moto" | "boat";
   def: VehicleDef;

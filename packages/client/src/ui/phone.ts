@@ -24,10 +24,11 @@ export interface GameSettings {
   shadows: boolean;
   bloom: boolean;
   camScale: number;
-  visualFilter?: "default" | "gta4";
+  visualFilter?: "default" | "gta4" | "gtav";
   cameraMode?: "topdown" | "tps";
   tpsSensitivity?: number;
   engineVolume?: number;
+  jukeboxVolume?: number;
 }
 
 export interface PhoneCallbacks {
@@ -59,6 +60,8 @@ export interface PhoneCallbacks {
   onSetRadioVolume?(volume: number): void;
   getEngineVolume?(): number;
   onSetEngineVolume?(volume: number): void;
+  getJukeboxVolume?(): number;
+  onSetJukeboxVolume?(volume: number): void;
   getGameSettings?(): GameSettings;
   onChangeGameSettings?(settings: GameSettings): void;
   onBeep(): void;
@@ -162,6 +165,11 @@ const PALMAS_LANDMARKS: LandmarkEntry[] = [
   { zoneId: "orla_graciosa", label: "Praia & Píer da Graciosa", subtitle: "Orla Oeste · Oceano & Lanchas", icon: "🏖️", fallbackX: 122, fallbackY: 1030 },
   { zoneId: "hospital", label: "Hospital Geral", subtitle: "Metrópole Oeste · Emergência 24h", icon: "🏥", fallbackX: 378, fallbackY: 968 },
   { zoneId: "armazem", label: "Armazém do Porto Sul", subtitle: "Metrópole Oeste · Docas & Porto", icon: "📦", fallbackX: 318, fallbackY: 1504 },
+  { zoneId: "bar_centro", label: "Boteco do Cerrado (Sinuca)", subtitle: "Centro · Bar & Sinuca Real", icon: "🎱", fallbackX: 342, fallbackY: 1013 },
+  { zoneId: "bar_orla", label: "Bar da Orla Graciosa (Sinuca)", subtitle: "Orla Oeste · Bar & Sinuca Real", icon: "🎱", fallbackX: 146, fallbackY: 1013 },
+  { zoneId: "bar_porto", label: "Bar do Porto (Sinuca)", subtitle: "Porto Nacional · Bar & Sinuca Real", icon: "🎱", fallbackX: 319, fallbackY: 251 },
+  { zoneId: "bar_paraiso", label: "Boteco Paraíso (Sinuca)", subtitle: "Paraíso · Bar & Sinuca Real", icon: "🎱", fallbackX: 1818, fallbackY: 561 },
+  { zoneId: "bar_taquarucu", label: "Bar da Serra (Sinuca)", subtitle: "Taquaruçu · Bar & Sinuca Real", icon: "🎱", fallbackX: 1708, fallbackY: 1299 },
 ];
 
 const PREFERRED_VEHICLE_ORDER = [
@@ -171,6 +179,7 @@ const PREFERRED_VEHICLE_ORDER = [
   "chevettao",
   "opala",
   "skyline",
+  "gt86",
   "motoca",
   "viatura",
   "kombi",
@@ -919,6 +928,30 @@ export class PhoneUI {
     });
     engineVolBox.append(engineVolHeader, this.engineVolumeSlider);
 
+    const jukeboxVolBox = document.createElement("div");
+    jukeboxVolBox.className = "phone-volume-box";
+    const jukeboxVolHeader = document.createElement("div");
+    jukeboxVolHeader.className = "phone-volume-header";
+    const jukeboxVolTitle = document.createElement("span");
+    jukeboxVolTitle.textContent = "🍻 Volume do Bar / Jukebox";
+    const jukeboxVolLabel = document.createElement("span");
+    const curJbVol = Math.round((this.cb.getJukeboxVolume ? this.cb.getJukeboxVolume() : 0.8) * 100);
+    jukeboxVolLabel.textContent = `${curJbVol}%`;
+    jukeboxVolHeader.append(jukeboxVolTitle, jukeboxVolLabel);
+
+    const jukeboxVolSlider = document.createElement("input");
+    jukeboxVolSlider.type = "range";
+    jukeboxVolSlider.min = "0";
+    jukeboxVolSlider.max = "100";
+    jukeboxVolSlider.value = String(curJbVol);
+    jukeboxVolSlider.className = "phone-volume-slider";
+    jukeboxVolSlider.addEventListener("input", () => {
+      const val = parseInt(jukeboxVolSlider.value ?? "80", 10);
+      jukeboxVolLabel.textContent = `${val}%`;
+      this.cb.onSetJukeboxVolume?.(val / 100);
+    });
+    jukeboxVolBox.append(jukeboxVolHeader, jukeboxVolSlider);
+
     this.musicFolderInfoEl = document.createElement("div");
     this.musicFolderInfoEl.className = "phone-player-stats";
     this.musicFolderInfoEl.style.marginTop = "6px";
@@ -1010,6 +1043,7 @@ export class PhoneUI {
       radioVolBox,
       ambVolBox,
       engineVolBox,
+      jukeboxVolBox,
       this.musicFolderInfoEl,
       refreshMusicBtn,
       refreshSoundsBtn,
@@ -1161,18 +1195,33 @@ export class PhoneUI {
     filterBtn.type = "button";
     filterBtn.className = "phone-mute-btn";
     const syncFilterBtn = () => {
-      const isGta4 = gs.visualFilter === "gta4";
-      filterBtn.textContent = isGta4 ? "🎞️ Filtro: GTA IV (Dark)" : "🎞️ Filtro: Padrão";
+      if (gs.visualFilter === "gtav") {
+        filterBtn.textContent = "🎞️ Filtro: GTA V (Cinemático)";
+      } else if (gs.visualFilter === "gta4") {
+        filterBtn.textContent = "🎞️ Filtro: GTA IV (Dark)";
+      } else {
+        filterBtn.textContent = "🎞️ Filtro: Padrão";
+      }
     };
     syncFilterBtn();
     filterBtn.addEventListener("click", () => {
-      gs.visualFilter = gs.visualFilter === "gta4" ? "default" : "gta4";
+      if (gs.visualFilter === "default" || !gs.visualFilter) {
+        gs.visualFilter = "gta4";
+      } else if (gs.visualFilter === "gta4") {
+        gs.visualFilter = "gtav";
+      } else {
+        gs.visualFilter = "default";
+      }
       syncFilterBtn();
       this.cb.onBeep();
       this.cb.onChangeGameSettings?.({ ...gs });
-      this.showToast(
-        gs.visualFilter === "gta4" ? "🎞️ Filtro GTA IV (Dark Realista)!" : "🎞️ Filtro padrão restaurado",
-      );
+      const toastMsg =
+        gs.visualFilter === "gtav"
+          ? "🎞️ Filtro GTA V (Cinemático / Sol Dourado)!"
+          : gs.visualFilter === "gta4"
+            ? "🎞️ Filtro GTA IV (Dark Realista)!"
+            : "🎞️ Filtro padrão restaurado";
+      this.showToast(toastMsg);
     });
 
     const camBox = document.createElement("div");

@@ -6,6 +6,7 @@ import {
   getAmbientSectorCandidates,
   getInteriorLayout,
   isAtVehicleTrunk,
+  isBarInterior,
   locate,
   randomCitySeed,
   T,
@@ -50,6 +51,8 @@ import { InventoryModal, type InventoryViewState } from "./ui/inventory";
 import { BuilderUI } from "./ui/builder";
 import "./ui/builder.css";
 import { DialogueModal } from "./ui/dialogue";
+import { BilliardsModal } from "./billiards/billiardsModal";
+import { JukeboxModal } from "./ui/jukeboxModal";
 import { computeGear, getVehicleMaxGears, Speedometer } from "./ui/speedometer";
 
 const menuEl = document.getElementById("menu")!;
@@ -88,6 +91,8 @@ const shopRoot = document.getElementById("shop-root")!;
 const tuningRoot = document.getElementById("tuning-root")!;
 const quickChatRoot = document.getElementById("quickchat-root")!;
 const dialogueRoot = document.getElementById("dialogue-root")!;
+const billiardsRoot = document.getElementById("billiards-root")!;
+const jukeboxRoot = document.getElementById("jukebox-root")!;
 const speedometerRoot = document.getElementById("speedometer-root")!;
 
 nameInput.value = localStorage.getItem("cc_name") ?? "";
@@ -104,6 +109,7 @@ function readSavedGameSettings(): GameSettings {
     cameraMode: "topdown",
     tpsSensitivity: 1,
     engineVolume: 0.85,
+    jukeboxVolume: 0.8,
   };
   try {
     const raw = localStorage.getItem(GAME_SETTINGS_KEY);
@@ -724,6 +730,8 @@ function bootGame(seed: number, prebuilt?: { map: CityMap; renderer: WorldRender
         tuningModal.isOpen ||
         invModal.isOpen() ||
         dialogueModal.isOpen ||
+        billiardsModal.isOpen ||
+        jukeboxModal.isOpen ||
         quickChat.isOpen ||
         input.chatting ||
         input.pointerOverUi);
@@ -734,6 +742,22 @@ function bootGame(seed: number, prebuilt?: { map: CityMap; renderer: WorldRender
   };
 
   const dialogueModal = new DialogueModal(dialogueRoot);
+  const billiardsModal = new BilliardsModal(billiardsRoot, {
+    onAction: (action) => net.sendBilliards(action),
+    onClose: () => {
+      input.refreshPointerOverUi();
+      updateUiCursorAndCrosshair();
+    },
+    getLocalMoney: () => latestLocalEnt?.character?.money ?? 0,
+    getLocalPlayerId: () => net.playerId,
+  });
+  billiardsModal.setMuted(sfx.isMuted());
+  net.setBilliardsHandler((pkt) => billiardsModal.handlePacket(pkt));
+
+  const jukeboxModal = new JukeboxModal(jukeboxRoot, (action) => net.sendJukebox(action));
+  jukeboxModal.setMuted(sfx.isMuted());
+  jukeboxModal.setMasterVolume(readSavedGameSettings().jukeboxVolume ?? 0.8);
+  net.setJukeboxHandler((bars) => jukeboxModal.handleSync(bars));
 
   const wardrobe = new WardrobeModal(
     wardrobeRoot,
@@ -1074,6 +1098,37 @@ function bootGame(seed: number, prebuilt?: { map: CityMap; renderer: WorldRender
           return;
         }
       } else if (
+        layout.isBar &&
+        isBarInterior(localInteriorId) &&
+        Math.hypot(lastLocalPos.x - -6.3, lastLocalPos.y - -4.6) <= 2.4
+      ) {
+        if (phone.isOpen) phone.close();
+        if (invModal.isOpen()) invModal.close();
+        jukeboxModal.open(localInteriorId);
+        input.releaseGameplayInputs();
+        input.syncPointerLock(false);
+        sfx.playPhoneBeep();
+        input.refreshPointerOverUi();
+        updateUiCursorAndCrosshair();
+      } else if (
+        layout.isBar &&
+        isBarInterior(localInteriorId) &&
+        layout.poolTableX != null &&
+        layout.poolTableY != null &&
+        layout.poolTableRadius != null &&
+        Math.hypot(lastLocalPos.x - layout.poolTableX, lastLocalPos.y - layout.poolTableY) <= layout.poolTableRadius
+      ) {
+        if (phone.isOpen) phone.close();
+        if (invModal.isOpen()) invModal.close();
+        billiardsModal.openLoading();
+        net.sendBilliards({ kind: "open", tableId: localInteriorId });
+        input.releaseGameplayInputs();
+        input.syncPointerLock(false);
+        sfx.playPhoneBeep();
+        input.refreshPointerOverUi();
+        updateUiCursorAndCrosshair();
+      } else if (
+        layout.counterRadius > 0 &&
         Math.hypot(lastLocalPos.x - layout.counterX, lastLocalPos.y - layout.counterY) <= layout.counterRadius
       ) {
         if (phone.isOpen) phone.close();
@@ -1225,6 +1280,13 @@ function bootGame(seed: number, prebuilt?: { map: CityMap; renderer: WorldRender
       }
       sfx.playCash();
       net.sendRefuel();
+    } else if (best.id === "bar" && best.interiorId) {
+      if (!localAliveOnFoot) {
+        hud.addToast("Desça do veículo (F) para entrar no bar!", "#facc15");
+        return;
+      }
+      sfx.playVehicleToggle();
+      net.sendInterior("enter", best.interiorId);
     } else if (best.id === "armas" || best.id === "concessionaria" || best.id === "mercado_agricola") {
       if (!localAliveOnFoot) {
         hud.addToast("Desça do veículo (F) para entrar na loja!", "#facc15");
@@ -1257,6 +1319,7 @@ function bootGame(seed: number, prebuilt?: { map: CityMap; renderer: WorldRender
       const next = !sfx.isMuted();
       sfx.setMuted(next);
       radio.setMuted(next);
+      billiardsModal.setMuted(next);
       return next;
     },
     isMuted: () => sfx.isMuted(),
@@ -1266,6 +1329,12 @@ function bootGame(seed: number, prebuilt?: { map: CityMap; renderer: WorldRender
     onSetEngineVolume: (vol) => {
       sfx.setEngineVolume(vol);
       activeGameSettings.engineVolume = vol;
+      writeSavedGameSettings(activeGameSettings);
+    },
+    getJukeboxVolume: () => jukeboxModal.getMasterVolume(),
+    onSetJukeboxVolume: (vol) => {
+      jukeboxModal.setMasterVolume(vol);
+      activeGameSettings.jukeboxVolume = vol;
       writeSavedGameSettings(activeGameSettings);
     },
     getGameSettings: (): GameSettings => ({ ...activeGameSettings }),
@@ -1377,16 +1446,13 @@ function bootGame(seed: number, prebuilt?: { map: CityMap; renderer: WorldRender
       onCycleRadio: () => {
         sfx.unlock();
         radio.unlock();
-        if (!wasInVehicle) {
-          hud.addToast("Entre em um veículo para ligar o rádio (G)");
-          return;
-        }
+        radio.setInVehicle(true);
         radio.cycleStation();
       },
       onNextRadioTrack: () => {
-        if (!wasInVehicle) return;
         sfx.unlock();
         radio.unlock();
+        radio.setInVehicle(true);
         const next = radio.nextTrack();
         if (!next) {
           void radio.refreshFolderTracks(true).then((count) => {
@@ -1430,6 +1496,18 @@ function bootGame(seed: number, prebuilt?: { map: CityMap; renderer: WorldRender
       onBuilderRotate: (deltaRad) => builder.rotateBy(deltaRad),
       onBuilderToggleRemove: () => builder.toggleRemoveMode(),
       onEscape: () => {
+        if (billiardsModal.isOpen) {
+          const handled = billiardsModal.handleEscape();
+          input.refreshPointerOverUi();
+          updateUiCursorAndCrosshair();
+          return handled;
+        }
+        if (jukeboxModal.isOpen) {
+          jukeboxModal.close();
+          input.refreshPointerOverUi();
+          updateUiCursorAndCrosshair();
+          return true;
+        }
         if (builder.isOpen) {
           builder.setOpen(false);
           input.refreshPointerOverUi();
@@ -1491,6 +1569,7 @@ function bootGame(seed: number, prebuilt?: { map: CityMap; renderer: WorldRender
       isShopOpen: () => shopModal.isOpen || tuningModal.isOpen,
       isQuickChatOpen: () => quickChat.isOpen,
       isDialogueOpen: () => dialogueModal.isOpen,
+      isBilliardsOpen: () => billiardsModal.isOpen,
       onDialogueKey: (code) => dialogueModal.handleKey(code),
       onUiHoverChange: () => updateUiCursorAndCrosshair(),
       isThirdPerson: () => renderer.isThirdPerson,
@@ -1504,9 +1583,24 @@ function bootGame(seed: number, prebuilt?: { map: CityMap; renderer: WorldRender
         tuningModal.isOpen ||
         invModal.isOpen() ||
         dialogueModal.isOpen ||
+        billiardsModal.isOpen ||
+        jukeboxModal.isOpen ||
         quickChat.isOpen ||
         builder.isOpen,
       onToggleCameraMode: () => {
+        if (wasInVehicle) {
+          const fp = renderer.toggleVehicleFirstPerson();
+          input.syncPointerLock(renderer.isThirdPerson);
+          sfx.playPhoneBeep();
+          hud.addToast(
+            fp
+              ? "🏎️ Câmera 1ª Pessoa (Cockpit) — mova o mouse para olhar"
+              : "🎥 Câmera Exterior restaurada",
+            "#60a5fa",
+          );
+          updateUiCursorAndCrosshair();
+          return;
+        }
         const nextMode = activeGameSettings.cameraMode === "tps" ? "topdown" : "tps";
         activeGameSettings = { ...activeGameSettings, cameraMode: nextMode };
         writeSavedGameSettings(activeGameSettings);
@@ -1544,7 +1638,7 @@ function bootGame(seed: number, prebuilt?: { map: CityMap; renderer: WorldRender
 
   const onGlobalKeyDown = (ev: KeyboardEvent) => {
     if (ev.code === "KeyI" && !ev.repeat) {
-      if (input.chatting || wardrobe.isOpen || shopModal.isOpen || tuningModal.isOpen || dialogueModal.isOpen || fullMap.isOpen) return;
+      if (input.chatting || wardrobe.isOpen || shopModal.isOpen || tuningModal.isOpen || dialogueModal.isOpen || billiardsModal.isOpen || jukeboxModal.isOpen || fullMap.isOpen) return;
       if (invModal.isOpen()) {
         invModal.close();
       } else if (localEntityId != null) {
@@ -1567,6 +1661,7 @@ function bootGame(seed: number, prebuilt?: { map: CityMap; renderer: WorldRender
   let prevTuningOpen = false;
   let prevInvOpen = false;
   let prevDialogueOpen = false;
+  let prevBilliardsOpen = false;
   let prevAnyUiOpen = false;
   let lastTickSent = 0;
   let lastProfileSave = 0;
@@ -1631,7 +1726,8 @@ function bootGame(seed: number, prebuilt?: { map: CityMap; renderer: WorldRender
       shopModal.isOpen !== prevShopOpen ||
       tuningModal.isOpen !== prevTuningOpen ||
       invModal.isOpen() !== prevInvOpen ||
-      dialogueModal.isOpen !== prevDialogueOpen
+      dialogueModal.isOpen !== prevDialogueOpen ||
+      billiardsModal.isOpen !== prevBilliardsOpen
     ) {
       prevPhoneOpen = phone.isOpen;
       prevMapOpen = fullMap.isOpen;
@@ -1640,7 +1736,8 @@ function bootGame(seed: number, prebuilt?: { map: CityMap; renderer: WorldRender
       prevTuningOpen = tuningModal.isOpen;
       prevInvOpen = invModal.isOpen();
       prevDialogueOpen = dialogueModal.isOpen;
-      if (fullMap.isOpen || wardrobe.isOpen || shopModal.isOpen || tuningModal.isOpen || invModal.isOpen() || dialogueModal.isOpen) {
+      prevBilliardsOpen = billiardsModal.isOpen;
+      if (fullMap.isOpen || wardrobe.isOpen || shopModal.isOpen || tuningModal.isOpen || invModal.isOpen() || dialogueModal.isOpen || billiardsModal.isOpen) {
         input.releaseGameplayInputs();
       }
       input.refreshPointerOverUi();
@@ -1653,6 +1750,7 @@ function bootGame(seed: number, prebuilt?: { map: CityMap; renderer: WorldRender
       tuningModal.isOpen ||
       invModal.isOpen() ||
       dialogueModal.isOpen ||
+      billiardsModal.isOpen ||
       quickChat.isOpen ||
       builder.isOpen;
     if (anyUiNow !== prevAnyUiOpen) {
@@ -1720,9 +1818,14 @@ function bootGame(seed: number, prebuilt?: { map: CityMap; renderer: WorldRender
         const inVeh = localInterp.character?.vehicleId != null;
         if (inVeh !== wasInVehicle) {
           wasInVehicle = inVeh;
+          if (!inVeh && renderer.isVehicleFirstPerson) {
+            renderer.setVehicleFirstPerson(false);
+            input.syncPointerLock(renderer.isThirdPerson);
+            updateUiCursorAndCrosshair();
+          }
           sfx.playVehicleToggle();
           radio.unlock();
-          radio.setInVehicle(inVeh);
+          radio.setInVehicle(true);
           if (inVeh) {
             const st = radio.getCurrentStation();
             if (!st.isOff) hud.showRadioBanner(st.name, st.subtitle);
@@ -1744,9 +1847,48 @@ function bootGame(seed: number, prebuilt?: { map: CityMap; renderer: WorldRender
             gear,
             rpmRatio,
             boosting: !!veh.vehicle.boosting,
+            spatialAttenuation: 1.0,
           });
+          radio.setSpatialFactor(1.0);
         } else {
-          sfx.setEngine(false);
+          // Quando fora do carro: procura o veículo ligado ou mais próximo para atenuar o som conforme a distância
+          let closestVehDist = Infinity;
+          let closestVeh: (typeof entities)[number] | undefined;
+          for (const e of entities) {
+            if (e.vehicle && !e.vehicle.wrecked) {
+              const d = Math.hypot(e.t.x - lastLocalPos.x, e.t.y - lastLocalPos.y);
+              if (d < closestVehDist) {
+                closestVehDist = d;
+                closestVeh = e;
+              }
+            }
+          }
+
+          if (closestVeh?.vehicle && closestVehDist <= 45) {
+            const def = content.vehicle(closestVeh.vehicle.defId);
+            const maxGears = getVehicleMaxGears(def);
+            const { gear, rpmRatio } = computeGear(closestVeh.vehicle.speed, def.maxSpeed, maxGears);
+            const engineOn = (closestVeh.vehicle.fuel ?? 100) > 0;
+            // Atenuação quadrática por distância (0 a 40 metros)
+            const spatial = Math.max(0, 1 - closestVehDist / 40);
+            const spatialAtt = spatial * spatial;
+            sfx.setEngine(engineOn && spatialAtt > 0.01, {
+              speed: closestVeh.vehicle.speed,
+              maxSpeed: def.maxSpeed,
+              kind: def.kind,
+              model: def.model,
+              defId: def.id,
+              gear,
+              rpmRatio,
+              boosting: !!closestVeh.vehicle.boosting,
+              spatialAttenuation: spatialAtt,
+            });
+            radio.setSpatialFactor(spatialAtt);
+          } else {
+            sfx.setEngine(false);
+            // Se o rádio estiver ligado mas sem carro por perto (ou a pé sem veículo)
+            radio.setSpatialFactor(closestVehDist <= 45 ? Math.max(0, 1 - closestVehDist / 40) : 0.25);
+          }
         }
       }
 
@@ -1878,17 +2020,33 @@ function bootGame(seed: number, prebuilt?: { map: CityMap; renderer: WorldRender
       const activeJob = snap.job ?? null;
       const farmPlots = snap.farmPlots ?? [];
       renderer.setCooperativePings(coopPings);
+      if (billiardsModal.isOpen && (!localInteriorId || !isBarInterior(localInteriorId) || !localAlive)) {
+        billiardsModal.closeLocally();
+      }
+      if (jukeboxModal.isOpen && (!localInteriorId || !isBarInterior(localInteriorId) || !localAlive)) {
+        jukeboxModal.close();
+      }
+      jukeboxModal.updateSpatialVolume(localInteriorId, lastLocalPos.x, lastLocalPos.y);
       const { thunderTriggered, localSkid, sirenSound, garageDoorTriggered, localJumped, localLandIntensity } =
-        renderer.render(
-          dt,
-          entities,
-          localEntityId,
-          snap.mission,
-          snap.time,
-          weather,
-          activeJob,
-          farmPlots,
-        );
+        billiardsModal.isOpen
+          ? {
+              thunderTriggered: false,
+              localSkid: 0,
+              sirenSound: { active: false, dist: 999 },
+              garageDoorTriggered: false,
+              localJumped: false,
+              localLandIntensity: 0,
+            }
+          : renderer.render(
+              dt,
+              entities,
+              localEntityId,
+              snap.mission,
+              snap.time,
+              weather,
+              activeJob,
+              farmPlots,
+            );
       if (localJumped) sfx.playJump();
       if (localLandIntensity > 0) sfx.playLand(localLandIntensity);
       if (thunderTriggered) sfx.playThunder();
@@ -1934,13 +2092,14 @@ function bootGame(seed: number, prebuilt?: { map: CityMap; renderer: WorldRender
         localInteriorId,
         day.nightFactor,
       );
-      const radioOn = !!activeVeh && !radio.getCurrentStation().isOff;
-      const ambDuck = radioOn ? 0.28 : activeVeh && activeVeh.def.kind === "car" ? 0.72 : 1.0;
+      const inBar = !!localInteriorId && isBarInterior(localInteriorId);
+      const radioOn = !radio.getCurrentStation().isOff;
+      const ambDuck = inBar ? 0 : radioOn ? 0.28 : activeVeh && activeVeh.def.kind === "car" ? 0.72 : 1.0;
       sfx.setAmbience(
-        computeSeaProximity(map, lastLocalPos.x, lastLocalPos.y),
-        day.nightFactor,
+        inBar ? 0 : computeSeaProximity(map, lastLocalPos.x, lastLocalPos.y),
+        inBar ? 0 : day.nightFactor,
         dt,
-        sectorCandidates,
+        inBar ? [] : sectorCandidates,
         ambDuck,
       );
       document.body.classList.toggle("phone-open", phone.isOpen);
@@ -1988,6 +2147,8 @@ function bootGame(seed: number, prebuilt?: { map: CityMap; renderer: WorldRender
     shopModal.close();
     tuningModal.close();
     dialogueModal.close(false);
+    net.setBilliardsHandler(null);
+    billiardsModal.closeLocally();
     renderer.setDialogueCamera(null);
     renderer.setTuningStudio(null);
     invModal.close();

@@ -4,6 +4,10 @@ import {
   lerpAngle,
   PROTOCOL_VERSION,
   TICK_RATE,
+  type BilliardsClientAction,
+  type BilliardsServerPacket,
+  type BarJukeboxState,
+  type JukeboxClientAction,
   type CharacterAppearance,
   type ClientMsg,
   type InputMsg,
@@ -62,6 +66,16 @@ export class NetClient {
   playerId: string | null = null;
   tickRate = TICK_RATE;
   connected = false;
+  private billiardsListener: ((packet: BilliardsServerPacket) => void) | null = null;
+  private jukeboxListener: ((bars: BarJukeboxState[]) => void) | null = null;
+
+  setBilliardsHandler(handler: ((packet: BilliardsServerPacket) => void) | null) {
+    this.billiardsListener = handler;
+  }
+
+  setJukeboxHandler(handler: ((bars: BarJukeboxState[]) => void) | null) {
+    this.jukeboxListener = handler;
+  }
 
   connect(
     name: string,
@@ -104,6 +118,10 @@ export class NetClient {
       } else if (msg.t === "snapshot") {
         this.pushSnapshot(msg, performance.now());
         if (msg.events.length > 0) handlers.onEvents(msg.events);
+      } else if (msg.t === "billiards") {
+        this.billiardsListener?.(msg.packet);
+      } else if (msg.t === "jukeboxSync") {
+        this.jukeboxListener?.(msg.bars);
       }
     };
 
@@ -277,6 +295,13 @@ export class NetClient {
   }
   sendSandboxLoad(items: { kind: "prop" | "vehicle"; id: string; x: number; y: number; rot: number; color?: string }[]) {
     this.send({ t: "sandbox_load", items });
+  }
+  sendBilliards(action: BilliardsClientAction) {
+    this.send({ t: "billiards", action });
+  }
+
+  sendJukebox(action: JukeboxClientAction) {
+    this.send({ t: "jukebox", action });
   }
 
   private send(msg: ClientMsg) {

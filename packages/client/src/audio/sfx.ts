@@ -19,6 +19,7 @@ export interface EngineAudioParams {
   gear?: string;
   rpmRatio?: number;
   boosting?: boolean;
+  spatialAttenuation?: number;
 }
 
 interface EnginePreset {
@@ -199,7 +200,7 @@ export function resolveEngineCategory(kind: "car" | "moto" | "boat", model?: str
   const id = defId ?? "";
   if (m === "fusca" || m === "kombi" || id === "fuskinha" || id === "kombi") return "aircooled";
   if (m === "opala" || id === "opala") return "muscle";
-  if (m === "skyline" || id === "skyline") return "sport";
+  if (m === "skyline" || id === "skyline" || m === "gt86" || id === "gt86") return "sport";
   if (m === "caminhonete" || id === "caminhonete") return "pickup";
   if (m === "caminhao" || m === "carreta" || m === "guincho" || m === "trator" || m === "empilhadeira") {
     return "heavy";
@@ -998,7 +999,8 @@ export class Sfx {
 
     const cutoffBase = preset.cutoffIdle + rpm * preset.cutoffSpan;
     const cutoff = shiftActive ? cutoffBase * 0.65 : cutoffBase;
-    const volRaw = (preset.volBase + Math.min(1, rpm) * preset.volSpan + (params.boosting ? 0.03 : 0)) * this.engineVolume;
+    const spatial = params.spatialAttenuation != null ? Math.max(0, Math.min(1, params.spatialAttenuation)) : 1;
+    const volRaw = (preset.volBase + Math.min(1, rpm) * preset.volSpan + (params.boosting ? 0.03 : 0)) * this.engineVolume * spatial;
     const vol = shiftActive ? volRaw * 0.55 : volRaw;
 
     this.engineFilter.frequency.setTargetAtTime(cutoff, now, 0.055);
@@ -1008,9 +1010,9 @@ export class Sfx {
     this.engineHarmGain.gain.setTargetAtTime(harmBoost, now, 0.05);
     this.engineGain.gain.setTargetAtTime(!this.muted && this.engineVolume > 0.001 ? vol : 0, now, 0.05);
 
-    const turboActive = (preset.turbo || !!params.boosting) && rpm > 0.45 && !this.muted && this.engineVolume > 0.001 && !shiftActive;
+    const turboActive = (preset.turbo || !!params.boosting) && rpm > 0.45 && !this.muted && this.engineVolume > 0.001 && !shiftActive && spatial > 0.01;
     const turboFreq = 900 + rpm * 1700;
-    const turboVol = turboActive ? Math.min(0.045, (rpm - 0.45) * 0.075 + (params.boosting ? 0.015 : 0)) * this.engineVolume : 0;
+    const turboVol = turboActive ? Math.min(0.045, (rpm - 0.45) * 0.075 + (params.boosting ? 0.015 : 0)) * this.engineVolume * spatial : 0;
     this.engineTurboOsc.frequency.setTargetAtTime(turboFreq, now, 0.06);
     this.engineTurboGain.gain.setTargetAtTime(turboVol, now, 0.06);
   }

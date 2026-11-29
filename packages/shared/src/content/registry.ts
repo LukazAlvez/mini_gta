@@ -26,6 +26,7 @@ import fuskinha from "../../content/vehicles/fuskinha.json";
 import chevettao from "../../content/vehicles/chevettao.json";
 import opala from "../../content/vehicles/opala.json";
 import skyline from "../../content/vehicles/skyline.json";
+import gt86 from "../../content/vehicles/gt86.json";
 import moto from "../../content/vehicles/moto.json";
 import viatura from "../../content/vehicles/viatura.json";
 import kombi from "../../content/vehicles/kombi.json";
@@ -96,7 +97,7 @@ export function createDefaultContent(): ContentRegistry {
   ].forEach((w) =>
     c.registerWeapon(w as WeaponDef),
   );
-  [uninho, golzinho, fuskinha, chevettao, opala, skyline, moto, viatura, kombi, caminhonete, caminhao, carreta, trator, guincho, empilhadeira, lancha].forEach((v) =>
+  [uninho, golzinho, fuskinha, chevettao, opala, skyline, gt86, moto, viatura, kombi, caminhonete, caminhao, carreta, trator, guincho, empilhadeira, lancha].forEach((v) =>
     c.registerVehicle(v as VehicleDef),
   );
   c.registerCharacter(player as CharacterDef);

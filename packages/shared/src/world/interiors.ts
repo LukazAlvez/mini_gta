@@ -8,9 +8,78 @@ export interface InteriorBox {
 }
 
 export type ShopInteriorId = "concessionaria" | "armas" | "mercado" | "boutique";
+export type BarInteriorId = "bar_centro" | "bar_orla" | "bar_porto" | "bar_paraiso" | "bar_taquarucu";
+
+export interface BarInteriorDef {
+  id: BarInteriorId;
+  name: string;
+  district: string;
+  accentHex: number;
+  feltHex: number;
+  signTitle: string;
+  bartenderName: string;
+}
+
+export const BAR_INTERIOR_DEFS: readonly BarInteriorDef[] = [
+  {
+    id: "bar_centro",
+    name: "Boteco do Cerrado",
+    district: "Centro · Palmas",
+    accentHex: 0xf59e0b,
+    feltHex: 0x166534,
+    signTitle: "BOTECO DO CERRADO",
+    bartenderName: "Seu Tonho · Garçom",
+  },
+  {
+    id: "bar_orla",
+    name: "Bar da Orla Graciosa",
+    district: "Orla · Praia da Graciosa",
+    accentHex: 0x14b8a6,
+    feltHex: 0x0f766e,
+    signTitle: "BAR DA ORLA",
+    bartenderName: "Marquinhos · Barman",
+  },
+  {
+    id: "bar_porto",
+    name: "Bar do Porto",
+    district: "Porto Nacional",
+    accentHex: 0xef4444,
+    feltHex: 0x166534,
+    signTitle: "BAR DO PORTO",
+    bartenderName: "Dona Lúcia · Dona do Bar",
+  },
+  {
+    id: "bar_paraiso",
+    name: "Boteco Paraíso",
+    district: "Paraíso do Cerrado",
+    accentHex: 0xeab308,
+    feltHex: 0x15803d,
+    signTitle: "BOTECO PARAÍSO",
+    bartenderName: "Zé Bigode · Garçom",
+  },
+  {
+    id: "bar_taquarucu",
+    name: "Bar da Serra",
+    district: "Vila de Taquaruçu",
+    accentHex: 0x22c55e,
+    feltHex: 0x166534,
+    signTitle: "BAR DA SERRA",
+    bartenderName: "Chico da Serra · Garçom",
+  },
+];
+
+const BAR_BY_ID = new Map<string, BarInteriorDef>(BAR_INTERIOR_DEFS.map((d) => [d.id, d]));
+
+export function isBarInterior(interiorId: string | null | undefined): interiorId is BarInteriorId {
+  return !!interiorId && BAR_BY_ID.has(interiorId);
+}
+
+export function getBarInteriorDef(interiorId: string): BarInteriorDef | undefined {
+  return BAR_BY_ID.get(interiorId);
+}
 
 export interface ShopClerkDef {
-  interiorId: ShopInteriorId;
+  interiorId: ShopInteriorId | BarInteriorId;
   name: string;
   role: string;
   color: string;
@@ -115,6 +184,121 @@ export const SHOP_CLERK_DEFS: readonly ShopClerkDef[] = [
       accessoryColor: "#f9c80e",
     },
   },
+  {
+    interiorId: "bar_centro",
+    name: "Seu Tonho · Garçom",
+    role: "Garçom",
+    color: "#f59e0b",
+    x: 0,
+    y: -4.15,
+    rot: Math.PI / 2,
+    appearance: {
+      skin: "parda",
+      hairStyle: "curto",
+      hairColor: "#64748b",
+      topStyle: "camisa",
+      topColor: "#78350f",
+      topAccent: "#fef3c7",
+      bottomStyle: "calca",
+      bottomColor: "#1e293b",
+      shoeStyle: "bota",
+      shoeColor: "#111827",
+      accessory: "nenhum",
+      accessoryColor: "#64748b",
+    },
+  },
+  {
+    interiorId: "bar_orla",
+    name: "Marquinhos · Barman",
+    role: "Barman",
+    color: "#14b8a6",
+    x: 0,
+    y: -4.15,
+    rot: Math.PI / 2,
+    appearance: {
+      skin: "morena",
+      hairStyle: "topete",
+      hairColor: "#1c1917",
+      topStyle: "camiseta",
+      topColor: "#0f766e",
+      topAccent: "#facc15",
+      bottomStyle: "bermuda",
+      bottomColor: "#1e293b",
+      shoeStyle: "chinelo",
+      shoeColor: "#f8fafc",
+      accessory: "oculos",
+      accessoryColor: "#14b8a6",
+    },
+  },
+  {
+    interiorId: "bar_porto",
+    name: "Dona Lúcia · Dona do Bar",
+    role: "Dona do Bar",
+    color: "#ef4444",
+    x: 0,
+    y: -4.15,
+    rot: Math.PI / 2,
+    appearance: {
+      skin: "retinta",
+      hairStyle: "coque",
+      hairColor: "#241c17",
+      topStyle: "camisa",
+      topColor: "#b91c1c",
+      topAccent: "#fde68a",
+      bottomStyle: "calca",
+      bottomColor: "#18181b",
+      shoeStyle: "tenis",
+      shoeColor: "#f8fafc",
+      accessory: "nenhum",
+      accessoryColor: "#f59e0b",
+    },
+  },
+  {
+    interiorId: "bar_paraiso",
+    name: "Zé Bigode · Garçom",
+    role: "Garçom",
+    color: "#eab308",
+    x: 0,
+    y: -4.15,
+    rot: Math.PI / 2,
+    appearance: {
+      skin: "dourada",
+      hairStyle: "careca",
+      hairColor: "#3f2e21",
+      topStyle: "camisa",
+      topColor: "#854d0e",
+      topAccent: "#fef08a",
+      bottomStyle: "calca",
+      bottomColor: "#27272a",
+      shoeStyle: "bota",
+      shoeColor: "#451a03",
+      accessory: "chapeu",
+      accessoryColor: "#d8b878",
+    },
+  },
+  {
+    interiorId: "bar_taquarucu",
+    name: "Chico da Serra · Garçom",
+    role: "Garçom",
+    color: "#22c55e",
+    x: 0,
+    y: -4.15,
+    rot: Math.PI / 2,
+    appearance: {
+      skin: "clara",
+      hairStyle: "curto",
+      hairColor: "#4a2f1d",
+      topStyle: "jaqueta",
+      topColor: "#15803d",
+      topAccent: "#dcfce7",
+      bottomStyle: "calca",
+      bottomColor: "#1f2937",
+      shoeStyle: "bota",
+      shoeColor: "#292524",
+      accessory: "bone",
+      accessoryColor: "#16a34a",
+    },
+  },
 ];
 
 const CLERK_BY_INTERIOR = new Map<string, ShopClerkDef>(
@@ -122,7 +306,7 @@ const CLERK_BY_INTERIOR = new Map<string, ShopClerkDef>(
 );
 
 export function isShopInterior(interiorId: string | null | undefined): interiorId is ShopInteriorId {
-  return !!interiorId && CLERK_BY_INTERIOR.has(interiorId);
+  return !!interiorId && !isBarInterior(interiorId) && CLERK_BY_INTERIOR.has(interiorId);
 }
 
 export function getShopClerkDef(interiorId: string): ShopClerkDef | undefined {
@@ -131,6 +315,7 @@ export function getShopClerkDef(interiorId: string): ShopClerkDef | undefined {
 
 export interface InteriorLayout {
   isHouse: boolean;
+  isBar?: boolean;
   halfW: number;
   halfD: number;
   spawnX: number;
@@ -141,6 +326,9 @@ export interface InteriorLayout {
   counterX: number;
   counterY: number;
   counterRadius: number;
+  poolTableX?: number;
+  poolTableY?: number;
+  poolTableRadius?: number;
   obstacles: readonly InteriorBox[];
 }
 
@@ -157,6 +345,30 @@ const HOUSE_LAYOUT: InteriorLayout = {
   counterY: -2.0,
   counterRadius: 2.6,
   obstacles: [],
+};
+
+const BAR_LAYOUT: InteriorLayout = {
+  isHouse: false,
+  isBar: true,
+  halfW: 7.5,
+  halfD: 5.5,
+  spawnX: 0,
+  spawnY: 3.6,
+  exitX: 0,
+  exitY: 4.5,
+  exitRadius: 2.1,
+  counterX: 0,
+  counterY: -2.9,
+  counterRadius: 0,
+  poolTableX: 0,
+  poolTableY: 0.45,
+  poolTableRadius: 2.85,
+  obstacles: [
+    { minX: -3.4, maxX: 3.4, minY: -3.75, maxY: -2.65 },
+    { minX: -1.7, maxX: 1.7, minY: -0.4, maxY: 1.3 },
+    { minX: -7.1, maxX: -5.3, minY: -2.2, maxY: 2.4 },
+    { minX: 5.3, maxX: 7.1, minY: -2.2, maxY: 2.4 },
+  ],
 };
 
 const COUNTER_BOX: InteriorBox = { minX: -2.75, maxX: 2.75, minY: -3.25, maxY: -2.15 };
@@ -221,6 +433,7 @@ function makeShopLayout(id: ShopInteriorId): InteriorLayout {
 
 export function getInteriorLayout(interiorId: string): InteriorLayout {
   if (interiorId.startsWith("casa_")) return HOUSE_LAYOUT;
+  if (isBarInterior(interiorId)) return BAR_LAYOUT;
   if (isShopInterior(interiorId)) return SHOP_LAYOUTS[interiorId];
   return makeShopLayout("mercado");
 }

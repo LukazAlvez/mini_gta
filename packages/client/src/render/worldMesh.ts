@@ -742,6 +742,13 @@ if (occFade > 0.001 && occBayer4x4(gl_FragCoord.xy) < occFade) {
     } else if (b.style === "boutique") {
       addRoofSurfaceGeo(sec, roofSlot, b.roof, makeTiledBoxGeo(bw * 0.6, 0.7, 0.45, cx, baseY + b.height + 0.55, cz + bd * 0.45, 3));
       addRoofGeo(sec, "#f9c80e", makeBoxGeo(bw * 0.48, 0.28, 0.52, cx, baseY + b.height + 0.58, cz + bd * 0.45));
+    } else if (b.style === "bar") {
+      // Letreiro de Boteco & Bola 8 no telhado
+      addRoofGeo(sec, "#1c1917", makeBoxGeo(bw * 0.62, 0.9, 0.4, cx, baseY + b.height + 0.7, cz + bd * 0.42));
+      addRoofGeo(sec, "#f59e0b", makeBoxGeo(bw * 0.52, 0.52, 0.48, cx, baseY + b.height + 0.72, cz + bd * 0.42));
+      addRoofGeo(sec, "#14532d", makeBoxGeo(bw * 0.36, 0.3, 0.52, cx, baseY + b.height + 0.72, cz + bd * 0.42));
+      addRoofGeo(sec, "#111827", makeBoxGeo(1.05, 1.05, 1.05, cx - bw * 0.32, baseY + b.height + 0.78, cz + bd * 0.35));
+      addRoofGeo(sec, "#f8fafc", makeBoxGeo(0.45, 0.45, 1.1, cx - bw * 0.32, baseY + b.height + 0.82, cz + bd * 0.35));
     } else if (b.style === "house") {
       if (isRich) {
         // Cobertura nobre: piscina no terraço ou pérgola de madeira

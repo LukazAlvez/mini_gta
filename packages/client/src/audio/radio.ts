@@ -43,6 +43,7 @@ export class VehicleRadio {
   private inVehicle = false;
   private muted = false;
   private volume = 0.5; // Volume de 0 a 1 (padrão 50%)
+  private spatialFactor = 1.0; // Atenuação por distância quando fora do carro
   private step = 0;
   private nextNoteTime = 0;
   private timer: number | null = null;
@@ -195,6 +196,13 @@ export class VehicleRadio {
     this.syncPlayback();
   }
 
+  setSpatialFactor(factor: number) {
+    const clamped = Math.max(0, Math.min(1, factor));
+    if (Math.abs(this.spatialFactor - clamped) < 0.01) return;
+    this.spatialFactor = clamped;
+    this.syncPlayback();
+  }
+
   cycleStation(): RadioStationInfo {
     this.unlock();
     this.stationIdx = (this.stationIdx + 1) % this.stations.length;
@@ -245,10 +253,11 @@ export class VehicleRadio {
 
   private syncPlayback() {
     const id = this.stations[this.stationIdx] ?? "off";
-    const shouldPlay = this.inVehicle && !this.muted && id !== "off";
+    const effVolume = this.volume * this.spatialFactor;
+    const shouldPlay = this.inVehicle && !this.muted && id !== "off" && effVolume > 0.001;
 
     if (this.masterGain && this.ctx) {
-      const targetGain = shouldPlay && id !== "local_mix" ? 0.35 * this.volume : 0;
+      const targetGain = shouldPlay && id !== "local_mix" ? 0.35 * effVolume : 0;
       this.masterGain.gain.setTargetAtTime(
         targetGain,
         this.ctx.currentTime,
@@ -300,7 +309,8 @@ export class VehicleRadio {
     } else if (this.audioEl.ended) {
       this.audioEl.currentTime = 0;
     }
-    this.audioEl.volume = this.muted || !this.inVehicle ? 0 : Math.max(0, Math.min(1, 0.45 * this.volume));
+    const effVolume = this.volume * this.spatialFactor;
+    this.audioEl.volume = this.muted || !this.inVehicle || effVolume <= 0.001 ? 0 : Math.max(0, Math.min(1, 0.45 * effVolume));
     void this.audioEl.play().catch(() => {});
   }
 

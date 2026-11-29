@@ -29,4 +29,5 @@ export * from "./missions/scripts";
 export * from "./jobs/jobRegistry";
 export * from "./jobs/defaultJobs";
 export * from "./jobs/jobSystem";
+export * from "./billiards";
 export * from "./game";

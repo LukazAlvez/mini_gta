@@ -20,6 +20,7 @@ import { buildFusca } from "./fusca";
 import { buildChevette } from "./chevette";
 import { buildOpala } from "./opala";
 import { buildSkyline } from "./skyline";
+import { buildGt86 } from "./gt86";
 import { buildMoto } from "./moto";
 import { buildViatura } from "./viatura";
 import { buildKombi } from "./kombi";
@@ -46,6 +47,7 @@ const registry = new Map<string, VehicleBuilder>([
   ["chevette", buildChevette],
   ["opala", buildOpala],
   ["skyline", buildSkyline],
+  ["gt86", buildGt86],
   ["moto", buildMoto],
   ["viatura", buildViatura],
   ["kombi", buildKombi],

@@ -77,6 +77,7 @@ export const STYLE_TO_FACADE_SLOT: Record<BuildingStyle, FacadeSlotId> = {
   feira: "fachada_feira",
   boutique: "fachada_boutique",
   landmark: "fachada_palacio",
+  bar: "fachada_comercio",
 };
 
 const ALIAS_TO_SLOT = new Map<string, TextureSlotId>();

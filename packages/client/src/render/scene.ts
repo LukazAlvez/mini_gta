@@ -74,6 +74,7 @@ const TiltShiftShader = {
     tDiffuse: { value: null },
     uResolution: { value: new THREE.Vector2(1280, 720) },
     uGta4: { value: 0 },
+    uGtav: { value: 0 },
     uTime: { value: 0 },
     uTiltStrength: { value: 1 },
   },
@@ -88,6 +89,7 @@ const TiltShiftShader = {
     uniform sampler2D tDiffuse;
     uniform vec2 uResolution;
     uniform float uGta4;
+    uniform float uGtav;
     uniform float uTime;
     uniform float uTiltStrength;
     varying vec2 vUv;
@@ -130,6 +132,40 @@ const TiltShiftShader = {
 
         col.rgb = mix(col.rgb, max(g, vec3(0.0)), uGta4);
       }
+
+      if (uGtav > 0.001) {
+        vec3 v5 = max(col.rgb, vec3(0.0));
+        float lum5 = dot(v5, vec3(0.2126, 0.7152, 0.0722));
+
+        // 1. Vibratilidade natural: realça tons ricos sem estourar superexposição
+        v5 = mix(v5, mix(vec3(lum5), v5, 1.24), 0.76);
+
+        // 2. Split-toning estilo Califórnia (Los Santos / ENB):
+        // Luz solar dourada quente nos realces e médios, com contraste natural
+        vec3 warmSun = vec3(1.08, 1.02, 0.93);
+        vec3 coolBounce = vec3(0.97, 0.98, 1.02);
+        float toneMix = smoothstep(0.06, 0.62, lum5);
+        v5 *= mix(coolBounce, warmSun, toneMix);
+
+        // 3. Tonemapping ACES Filmic cinematográfico
+        float a = 2.51;
+        float b = 0.03;
+        float cc = 2.43;
+        float d = 0.59;
+        float e = 0.14;
+        vec3 aces = clamp((v5 * (a * v5 + b)) / (v5 * (cc * v5 + d) + e), 0.0, 1.0);
+
+        // 4. Contraste dinâmico ENB com suavização de pretos
+        vec3 graded = pow(aces, vec3(1.04));
+        graded = mix(graded, smoothstep(vec3(0.0), vec3(1.0), graded), 0.38);
+
+        // 5. Vinheta óptica sutil de lente fotográfica
+        float photoVig = smoothstep(0.38, 1.10, length(vUv - vec2(0.5)));
+        graded *= 1.0 - photoVig * 0.16;
+
+        col.rgb = mix(col.rgb, max(graded, vec3(0.0)), uGtav);
+      }
+
       gl_FragColor = col;
     }
   `,
@@ -138,6 +174,9 @@ const TiltShiftShader = {
 const _gta4SkyScratch = new THREE.Color();
 const _gta4SunColor = new THREE.Color(0xd2cfc4);
 const cDarkGtaNightSky = new THREE.Color(0x06080d);
+const _gtavSunColor = new THREE.Color(0xffeed0);
+const _gtavSkyDayColor = new THREE.Color(0x52a5e8);
+const _gtavSkyNightColor = new THREE.Color(0x0a1020);
 
 const HOSTILE_FALLBACK_APPEARANCE: CharacterAppearance = {
   ...DEFAULT_APPEARANCE,
@@ -386,6 +425,8 @@ export class WorldRenderer {
   private elapsed = 0;
   private gta4Filter = false;
   private gta4Blend = 0;
+  private gtavFilter = false;
+  private gtavBlend = 0;
   private cameraMode: "topdown" | "tps" = "topdown";
   private tpsBlend = 0;
   private tpsYaw = -Math.PI / 2;
@@ -393,6 +434,10 @@ export class WorldRenderer {
   private tpsAdsBlend = 0;
   private tpsIdleMouseTime = 99;
   private tpsAlignedOnce = false;
+  private vehicleFirstPerson = false;
+  private fpLookYawOffset = 0;
+  private fpLookPitch = 0.02;
+  private _fpEyeScratch = new THREE.Vector3();
   private currentCamHeading = -Math.PI / 2;
   private _camDirScratch = new THREE.Vector3();
   private _tpsCharPos = new THREE.Vector3();
@@ -1377,6 +1422,18 @@ export class WorldRenderer {
           }
         }
       }
+      if (rec.vis.cockpit?.updateCockpit) {
+        const speedKmh = absSpeed * 3.6;
+        const maxSpd = Math.max(1, rec.vis.def.maxSpeed);
+        const rpmRatio = clamp(absSpeed / maxSpd, 0.12, 1);
+        const gear =
+          e.vehicle.speed < -0.5
+            ? "R"
+            : absSpeed < 0.5
+              ? "N"
+              : String(Math.min(6, Math.max(1, Math.ceil((absSpeed / maxSpd) * 6))));
+        rec.vis.cockpit.updateCockpit(e.vehicle.steer, speedKmh, gear, rpmRatio, e.vehicle.wrecked);
+      }
       if (rec.vis.trailerPivot) {
         const ta = e.vehicle.trailerAngle ?? e.t.rot;
         rec.vis.trailerPivot.rotation.y = -wrapAngle(ta - e.t.rot);
@@ -1601,51 +1658,74 @@ export class WorldRenderer {
         const def = this.content.vehicle(v.vehicle.defId);
         const inPickupBed = def.id === "caminhonete" && c.seat >= 2;
         const openCabModel = def.model === "trator" || def.model === "empilhadeira";
-        if (def.kind === "car" && !inPickupBed && !openCabModel) {
+        const vRec = this.vehicles.get(v.id);
+        const hasCockpit = !!vRec?.vis.cockpit;
+        if (def.kind === "car" && !inPickupBed && !openCabModel && !hasCockpit) {
           vis.group.visible = false;
           vis.wasAirborne = false;
           vis.peakAirY = 0;
           continue;
         }
-        inMoto = true;
-        openPassengerCanAim = true;
-        vis.group.visible = true;
-        const vRot = wrapAngle(v.t.rot);
-        let fwdOff = -0.1;
-        let sideOff = 0;
-        let seatY = 0.22;
-        let extraZ = Math.abs(Math.cos(vRot)) * 0.08;
-        const vehBaseY = this.vehicles.get(v.id)?.vis.group.position.y ?? (def.kind === "boat" ? 0.03 : this.groundY(v.t.x, v.t.y));
-        if (def.kind === "boat") {
-          const isFront = c.seat < 2;
-          fwdOff = isFront ? 0.12 : -0.78;
-          sideOff = c.seat % 2 === 0 ? -0.34 : 0.34;
-          seatY = -0.06;
-          extraZ = 0;
-        } else if (inPickupBed) {
-          fwdOff = c.seat === 2 ? -0.95 : -1.45;
-          sideOff = c.seat === 2 ? -0.34 : 0.34;
-          seatY = 0.56;
-          extraZ = 0;
-        } else if (def.model === "trator") {
-          fwdOff = -0.52;
-          sideOff = 0;
-          seatY = 0.72;
-          extraZ = 0;
-        } else if (def.model === "empilhadeira") {
-          fwdOff = -0.18;
-          sideOff = 0;
-          seatY = 0.56;
-          extraZ = 0;
+        if (hasCockpit && def.kind === "car") {
+          // Personagem visível dentro de carro com cockpit (GT-86)
+          vis.group.visible = true;
+          const vRot = wrapAngle(v.t.rot);
+          const cockpit = vRec!.vis.cockpit!;
+          const eyeLocal =
+            c.seat === 1 && cockpit.passengerEyeLocal
+              ? cockpit.passengerEyeLocal
+              : c.seat === 2 && cockpit.rearLeftEyeLocal
+                ? cockpit.rearLeftEyeLocal
+                : c.seat === 3 && cockpit.rearRightEyeLocal
+                  ? cockpit.rearRightEyeLocal
+                  : cockpit.seatEyeLocal;
+          vRec!.vis.group.updateMatrixWorld(true);
+          // Converte a posição do olho no cockpit para mundo e desce ~1.18m para a cabeça não vazar pelo teto
+          this._fpEyeScratch.set(eyeLocal.x - 0.06, eyeLocal.y - 1.18, eyeLocal.z);
+          vRec!.vis.modelRoot.localToWorld(this._fpEyeScratch);
+          vis.group.position.copy(this._fpEyeScratch);
+          faceAngle = vRot;
         } else {
-          fwdOff = c.seat === 0 ? -0.1 : -0.44;
+          inMoto = true;
+          openPassengerCanAim = true;
+          vis.group.visible = true;
+          const vRot = wrapAngle(v.t.rot);
+          let fwdOff = -0.1;
+          let sideOff = 0;
+          let seatY = 0.22;
+          let extraZ = Math.abs(Math.cos(vRot)) * 0.08;
+          const vehBaseY = this.vehicles.get(v.id)?.vis.group.position.y ?? (def.kind === "boat" ? 0.03 : this.groundY(v.t.x, v.t.y));
+          if (def.kind === "boat") {
+            const isFront = c.seat < 2;
+            fwdOff = isFront ? 0.12 : -0.78;
+            sideOff = c.seat % 2 === 0 ? -0.34 : 0.34;
+            seatY = -0.06;
+            extraZ = 0;
+          } else if (inPickupBed) {
+            fwdOff = c.seat === 2 ? -0.95 : -1.45;
+            sideOff = c.seat === 2 ? -0.34 : 0.34;
+            seatY = 0.56;
+            extraZ = 0;
+          } else if (def.model === "trator") {
+            fwdOff = -0.52;
+            sideOff = 0;
+            seatY = 0.72;
+            extraZ = 0;
+          } else if (def.model === "empilhadeira") {
+            fwdOff = -0.18;
+            sideOff = 0;
+            seatY = 0.56;
+            extraZ = 0;
+          } else {
+            fwdOff = c.seat === 0 ? -0.1 : -0.44;
+          }
+          vis.group.position.set(
+            v.t.x + Math.cos(vRot) * fwdOff - Math.sin(vRot) * sideOff,
+            vehBaseY + seatY,
+            v.t.y + Math.sin(vRot) * fwdOff + Math.cos(vRot) * sideOff + extraZ,
+          );
+          if (c.seat === 0 || !c.aiming) faceAngle = vRot;
         }
-        vis.group.position.set(
-          v.t.x + Math.cos(vRot) * fwdOff - Math.sin(vRot) * sideOff,
-          vehBaseY + seatY,
-          v.t.y + Math.sin(vRot) * fwdOff + Math.cos(vRot) * sideOff + extraZ,
-        );
-        if (c.seat === 0 || !c.aiming) faceAngle = vRot;
       } else {
         vis.group.visible = true;
         if (isSwimming) {
@@ -1716,6 +1796,9 @@ export class WorldRenderer {
         jumpKind: c.jumpKind,
         aimPitch: charAimPitch,
         inMoto,
+        inCar: inVehicle && !!v?.vehicle && !!this.vehicles.get(v.id)?.vis.cockpit,
+        isDriver: c.seat === 0,
+        carSteer: v?.vehicle?.steer ?? 0,
         dead,
         deadRollSign: vis.deadRollSign,
         elapsed: this.elapsed,
@@ -1754,6 +1837,16 @@ export class WorldRenderer {
       if (e.id === localEntityId && !inVehicle && this.tpsBlend > 0.6) {
         this._tpsCharPos.set(e.t.x, vis.group.position.y + airY + 1.3, e.t.y);
         if (this.camera.position.distanceTo(this._tpsCharPos) < 0.75) {
+          vis.group.visible = false;
+        }
+      }
+      vis.rig.headGroup.visible = true;
+      if (e.id === localEntityId && inVehicle && this.vehicleFirstPerson) {
+        const vRecLocal = v?.vehicle ? this.vehicles.get(v.id) : undefined;
+        if (vRecLocal?.vis.cockpit) {
+          // Em cockpit FPS: esconde só a cabeça para não bloquear a câmera
+          vis.rig.headGroup.visible = false;
+        } else {
           vis.group.visible = false;
         }
       }
@@ -1970,7 +2063,58 @@ export class WorldRenderer {
     let baseLookZ = this.camFocus.z;
 
     const inCarNow = !!targetEnt?.vehicle;
-    if (this.tpsBlend > 0.001) {
+    if (!inCarNow && this.vehicleFirstPerson) {
+      this.vehicleFirstPerson = false;
+    }
+    const fpActive = this.vehicleFirstPerson && inCarNow && !!targetEnt?.vehicle;
+
+    if (fpActive && targetEnt?.vehicle) {
+      this.tpsIdleMouseTime += dt;
+      if (Math.hypot(targetEnt.vel.x, targetEnt.vel.y) > 2.2 && this.tpsIdleMouseTime > 1.8) {
+        this.fpLookYawOffset *= Math.exp(-3.0 * dt);
+        this.fpLookPitch = lerp(this.fpLookPitch, 0.02, 1 - Math.exp(-2.5 * dt));
+      }
+      const vDef = this.content.vehicle(targetEnt.vehicle.defId);
+      const vRec = this.vehicles.get(targetEnt.id);
+      if (vRec) {
+        vRec.vis.group.updateMatrixWorld(true);
+        const seatIdx = local ? targetEnt.vehicle.seats.indexOf(local.id) : 0;
+        const resolvedSeat = seatIdx >= 0 ? seatIdx : 0;
+        if (vRec.vis.cockpit) {
+          const c = vRec.vis.cockpit;
+          const eye =
+            resolvedSeat === 1 && c.passengerEyeLocal
+              ? c.passengerEyeLocal
+              : resolvedSeat === 2 && c.rearLeftEyeLocal
+                ? c.rearLeftEyeLocal
+                : resolvedSeat === 3 && c.rearRightEyeLocal
+                  ? c.rearRightEyeLocal
+                  : c.seatEyeLocal;
+          this._fpEyeScratch.copy(eye);
+        } else {
+          const eyeY = Math.max(0.95, vDef.height * 0.78);
+          const isRear = resolvedSeat >= 2 && vDef.seats >= 4;
+          const eyeX = isRear ? -vDef.length * 0.22 : vDef.length * 0.04;
+          const sideSign = resolvedSeat % 2 === 1 ? 1 : -1;
+          const eyeZ = sideSign * vDef.width * 0.22;
+          this._fpEyeScratch.set(eyeX, eyeY, eyeZ);
+        }
+        vRec.vis.modelRoot.localToWorld(this._fpEyeScratch);
+        basePosX = this._fpEyeScratch.x;
+        basePosY = this._fpEyeScratch.y;
+        basePosZ = this._fpEyeScratch.z;
+      } else {
+        basePosX = targetEnt.t.x;
+        basePosY = this.groundY(targetEnt.t.x, targetEnt.t.y) + vDef.height * 0.78;
+        basePosZ = targetEnt.t.y;
+      }
+      const lookYaw = wrapAngle(targetEnt.t.rot + this.fpLookYawOffset);
+      const cosP = Math.cos(this.fpLookPitch);
+      const sinP = Math.sin(this.fpLookPitch);
+      baseLookX = basePosX + Math.cos(lookYaw) * cosP * 20;
+      baseLookY = basePosY - sinP * 20;
+      baseLookZ = basePosZ + Math.sin(lookYaw) * cosP * 20;
+    } else if (this.tpsBlend > 0.001) {
       if (!this.tpsAlignedOnce && targetEnt) {
         this.tpsAlignedOnce = true;
         this.tpsYaw = wrapAngle(targetEnt.t.rot);
@@ -2068,9 +2212,9 @@ export class WorldRenderer {
     }
 
     const tpsFov = inCarNow ? lerp(58, 66, this.camZoom) : lerp(58, 46, this.tpsAdsBlend);
-    const wantFov = lerp(36, tpsFov, this.tpsBlend);
-    const wantNear = lerp(0.5, 0.22, this.tpsBlend);
-    const wantFar = lerp(280, 440, this.tpsBlend);
+    const wantFov = fpActive ? 68 : lerp(36, tpsFov, this.tpsBlend);
+    const wantNear = fpActive ? 0.05 : lerp(0.5, 0.22, this.tpsBlend);
+    const wantFar = fpActive ? 440 : lerp(280, 440, this.tpsBlend);
     if (
       Math.abs(this.camera.fov - wantFov) > 0.02 ||
       Math.abs(this.camera.near - wantNear) > 0.005 ||
@@ -2257,7 +2401,7 @@ export class WorldRenderer {
         targetEnt.t.x,
         this.groundY(targetEnt.t.x, targetEnt.t.y),
         targetEnt.t.y,
-        this.tpsBlend < 0.5,
+        !fpActive && this.tpsBlend < 0.5,
       );
     }
 
@@ -2267,11 +2411,14 @@ export class WorldRenderer {
     updateCloudShadows(dt, weather, day, hideWorld);
 
     this.gta4Blend += ((this.gta4Filter ? 1 : 0) - this.gta4Blend) * (1 - Math.exp(-7.5 * dt));
+    this.gtavBlend += ((this.gtavFilter ? 1 : 0) - this.gtavBlend) * (1 - Math.exp(-7.5 * dt));
     const gf = this.gta4Blend;
+    const v5f = this.gtavBlend;
     this.tiltPass.uniforms.uGta4.value = gf;
+    this.tiltPass.uniforms.uGtav.value = v5f;
     this.tiltPass.uniforms.uTime.value = this.elapsed;
-    this.tiltPass.uniforms.uTiltStrength.value = 1 - this.tpsBlend;
-    this.bloomPass.radius = lerp(0.4, 0.68, gf);
+    this.tiltPass.uniforms.uTiltStrength.value = fpActive ? 0 : 1 - this.tpsBlend;
+    this.bloomPass.radius = lerp(lerp(0.4, 0.68, gf), 0.74, v5f);
 
     if (hideWorld) {
       (this.scene.background as THREE.Color).setHex(inStudio ? 0x101622 : 0x0c111b);
@@ -2282,8 +2429,8 @@ export class WorldRenderer {
       this.sun.color.setHex(0xfff8ee);
       this.sun.intensity = inStudio ? 1.48 : localInteriorId === "armas" ? 0.95 : 1.2;
       this.scene.environmentIntensity = inStudio ? 0.78 : 0.52;
-      this.renderer.toneMappingExposure = (inStudio ? 1.08 : 1.04) * lerp(1.0, 0.94, gf);
-      this.bloomPass.strength = (inStudio ? 0.28 : 0.22) + gf * 0.08;
+      this.renderer.toneMappingExposure = (inStudio ? 1.08 : 1.04) * lerp(1.0, 0.94, gf) * lerp(1.0, 1.06, v5f);
+      this.bloomPass.strength = (inStudio ? 0.28 : 0.22) + gf * 0.08 + v5f * 0.10;
       if (inStudio) setVehicleLightsNight(0.75);
 
       const shadowTexel = (56 * 2) / 2048;
@@ -2323,7 +2470,21 @@ export class WorldRenderer {
         this.bloomPass.strength += gf * lerp(0.08, 0.16, day.nightFactor);
       }
 
-      if (this.tpsBlend > 0.001) {
+      if (v5f > 0.001) {
+        const skyTarget = day.nightFactor > 0.45 ? _gtavSkyNightColor : _gtavSkyDayColor;
+        (this.scene.background as THREE.Color).lerp(skyTarget, v5f * 0.32);
+        this.fog.density = lerp(day.fogDensity, day.fogDensity * 0.84, v5f);
+        this.hemi.intensity *= lerp(1.0, 1.12, v5f);
+        this.sun.intensity *= lerp(1.0, 1.15, v5f);
+        this.sun.color.lerp(_gtavSunColor, v5f * 0.45);
+        this.scene.environmentIntensity *= lerp(1.0, 1.25, v5f);
+        this.renderer.toneMappingExposure *= lerp(1.0, 1.08, v5f);
+        this.bloomPass.strength += v5f * lerp(0.10, 0.22, day.nightFactor);
+      }
+
+      if (fpActive) {
+        this.fog.density *= 0.52;
+      } else if (this.tpsBlend > 0.001) {
         this.fog.density *= lerp(1.0, 0.52, this.tpsBlend);
       }
 
@@ -2608,7 +2769,25 @@ export class WorldRenderer {
   }
 
   get isThirdPerson(): boolean {
-    return this.cameraMode === "tps";
+    return this.cameraMode === "tps" || this.vehicleFirstPerson;
+  }
+
+  get isVehicleFirstPerson(): boolean {
+    return this.vehicleFirstPerson;
+  }
+
+  setVehicleFirstPerson(enabled: boolean) {
+    this.vehicleFirstPerson = enabled;
+    if (enabled) {
+      this.fpLookYawOffset = 0;
+      this.fpLookPitch = 0.02;
+      this.tpsIdleMouseTime = 99;
+    }
+  }
+
+  toggleVehicleFirstPerson(): boolean {
+    this.setVehicleFirstPerson(!this.vehicleFirstPerson);
+    return this.vehicleFirstPerson;
   }
 
   get cameraHeading(): number {
@@ -2616,6 +2795,12 @@ export class WorldRenderer {
   }
 
   addThirdPersonLook(dxRad: number, dyRad: number) {
+    if (this.vehicleFirstPerson) {
+      this.fpLookYawOffset = clamp(this.fpLookYawOffset + dxRad, -1.65, 1.65);
+      this.fpLookPitch = clamp(this.fpLookPitch + dyRad, -0.45, 0.55);
+      this.tpsIdleMouseTime = 0;
+      return;
+    }
     this.tpsYaw = wrapAngle(this.tpsYaw + dxRad);
     this.tpsPitch = clamp(this.tpsPitch + dyRad, -0.85, 0.92);
     this.tpsIdleMouseTime = 0;
@@ -2653,7 +2838,7 @@ export class WorldRenderer {
     shadows: boolean;
     bloom: boolean;
     camScale: number;
-    visualFilter?: "default" | "gta4";
+    visualFilter?: "default" | "gta4" | "gtav";
     cameraMode?: "topdown" | "tps";
     tpsSensitivity?: number;
   }) {
@@ -2668,6 +2853,7 @@ export class WorldRenderer {
     this.bloomPass.enabled = opts.bloom;
     this.camScale = clamp(opts.camScale, 0.75, 1.35);
     this.gta4Filter = opts.visualFilter === "gta4";
+    this.gtavFilter = opts.visualFilter === "gtav";
     const nextMode: "topdown" | "tps" = opts.cameraMode === "tps" ? "tps" : "topdown";
     if (nextMode === "tps" && this.cameraMode !== "tps") {
       this.tpsAlignedOnce = false;
@@ -2675,6 +2861,7 @@ export class WorldRenderer {
     this.cameraMode = nextMode;
     if (this.elapsed < 0.05) {
       this.gta4Blend = this.gta4Filter ? 1 : 0;
+      this.gtavBlend = this.gtavFilter ? 1 : 0;
       this.tpsBlend = this.cameraMode === "tps" ? 1 : 0;
     }
   }

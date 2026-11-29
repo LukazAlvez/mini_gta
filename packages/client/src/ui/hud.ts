@@ -1,10 +1,12 @@
 import {
   CROP_DEFS,
   getAllServicePoints,
+  getBarInteriorDef,
   getInteriorLayout,
   getInventoryAmmoCount,
   getShopClerkDef,
   isAtVehicleTrunk,
+  isBarInterior,
   locate,
   T,
   TILE,
@@ -269,13 +271,14 @@ export class Hud {
       const c = local.character;
       if (c.interiorId) {
         const houseMatch = (this.map.houses ?? []).find((h) => h.id === c.interiorId);
+        const barDef = isBarInterior(c.interiorId) ? getBarInteriorDef(c.interiorId) : undefined;
         const shopLabels: Record<string, string> = {
           concessionaria: "Concessionária Capim Motors (Interior)",
           armas: "Loja Tática & Armas (Interior)",
           boutique: "Moda Cerrado (Interior)",
           mercado: "Feira & Mercado Rural (Interior)",
         };
-        this.locName.textContent = houseMatch?.name ?? shopLabels[c.interiorId] ?? "Interior";
+        this.locName.textContent = houseMatch?.name ?? (barDef ? `${barDef.name} (Interior)` : undefined) ?? shopLabels[c.interiorId] ?? "Interior";
       } else {
         this.locName.textContent = locate(this.map, local.t.x, local.t.y);
       }
@@ -415,7 +418,7 @@ export class Hud {
         const py = local.t.y;
         const layout = getInteriorLayout(c.interiorId);
         if (Math.hypot(px - layout.exitX, py - layout.exitY) <= layout.exitRadius) {
-          this.hint.innerHTML = "<b>E</b> Sair para a rua";
+          this.hint.innerHTML = isBarInterior(c.interiorId) ? "<b>E</b> Sair do Bar" : "<b>E</b> Sair para a rua";
           this.hint.classList.add("show");
         } else if (c.interiorId.startsWith("casa_")) {
           if (Math.hypot(px + 3.6, py + 2.2) <= 2.4) {
@@ -430,7 +433,16 @@ export class Hud {
           } else {
             this.hint.classList.remove("show");
           }
-        } else if (Math.hypot(px - layout.counterX, py - layout.counterY) <= layout.counterRadius) {
+        } else if (
+          layout.isBar &&
+          layout.poolTableX != null &&
+          layout.poolTableY != null &&
+          layout.poolTableRadius != null &&
+          Math.hypot(px - layout.poolTableX, py - layout.poolTableY) <= layout.poolTableRadius
+        ) {
+          this.hint.innerHTML = "<b>E</b> Jogar Sinuca · 🎱 Mesa Real";
+          this.hint.classList.add("show");
+        } else if (layout.counterRadius > 0 && Math.hypot(px - layout.counterX, py - layout.counterY) <= layout.counterRadius) {
           const clerk = getShopClerkDef(c.interiorId);
           this.hint.innerHTML = `<b>E</b> ${clerk ? `Falar com ${clerk.name}` : "Atender no Balcão"}`;
           this.hint.classList.add("show");
@@ -560,6 +572,9 @@ export class Hud {
           this.hint.innerHTML = nearFuelVeh
             ? `<b>E</b> Abastecer ${nearFuelVeh.name} (${Math.round(nearFuelVeh.fuel)}%)`
             : "⛽ Estacione um carro na bomba";
+          this.hint.classList.add("show");
+        } else if (nearService?.id === "bar") {
+          this.hint.innerHTML = `<b>E</b> Entrar · 🎱 ${nearService.name}`;
           this.hint.classList.add("show");
         } else if (
           nearService &&
@@ -879,15 +894,22 @@ export class Hud {
     }
 
     // Lojas e pontos de serviço da região
-    for (const sp of getAllServicePoints(this.map)) {
+    for (const sp of this.cachedServices) {
       const spMini = toMini(sp.x, sp.y);
       ctx.beginPath();
-      ctx.arc(spMini.x, spMini.y, 4.2, 0, Math.PI * 2);
+      ctx.arc(spMini.x, spMini.y, sp.id === "bar" ? 5.2 : 4.2, 0, Math.PI * 2);
       ctx.fillStyle = sp.color;
       ctx.fill();
       ctx.lineWidth = 1.2;
-      ctx.strokeStyle = "#f9c80e";
+      ctx.strokeStyle = sp.id === "bar" ? "#111827" : "#f9c80e";
       ctx.stroke();
+      if (sp.id === "bar") {
+        ctx.font = "bold 7px sans-serif";
+        ctx.fillStyle = "#fff";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("8", spMini.x, spMini.y + 0.5);
+      }
     }
 
     // Marcadores de missão

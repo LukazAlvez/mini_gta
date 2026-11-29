@@ -877,6 +877,11 @@ export class FullMap {
     // Pontos internos detalhados (aparecem ao dar zoom)
     zoneLabel("orla_graciosa", "🏖️ Praia da Graciosa", "poi", 1.45);
     zoneLabel("boutique", "👕 Moda Cerrado", "poi", 1.65);
+    zoneLabel("bar_centro", "🎱 Boteco do Cerrado", "poi", 1.45);
+    zoneLabel("bar_orla", "🎱 Bar da Orla", "poi", 1.45);
+    zoneLabel("bar_porto", "🎱 Bar do Porto", "poi", 1.35);
+    zoneLabel("bar_paraiso", "🎱 Boteco Paraíso", "poi", 1.35);
+    zoneLabel("bar_taquarucu", "🎱 Bar da Serra", "poi", 1.35);
     zoneLabel("ponte", "Píer da Graciosa", "poi", 1.85);
     zoneLabel("hospital", "🏥 Hospital Geral", "poi", 1.65);
     zoneLabel("oficina", "🔧 Oficina", "poi", 1.65);
@@ -1063,12 +1068,19 @@ export class FullMap {
       const sx = toX(sp.x);
       const sy = toY(sp.y);
       ctx.beginPath();
-      ctx.arc(sx, sy, 6.2, 0, Math.PI * 2);
+      ctx.arc(sx, sy, sp.id === "bar" ? 7.4 : 6.2, 0, Math.PI * 2);
       ctx.fillStyle = sp.color;
       ctx.fill();
       ctx.lineWidth = 1.8;
-      ctx.strokeStyle = "#f9c80e";
+      ctx.strokeStyle = sp.id === "bar" ? "#111827" : "#f9c80e";
       ctx.stroke();
+      if (sp.id === "bar") {
+        ctx.font = '700 10px "Rubik", system-ui, sans-serif';
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = "#fff";
+        ctx.fillText("🎱", sx, sy + 0.5);
+      }
     }
 
     for (const gs of this.map.gasStations ?? []) {

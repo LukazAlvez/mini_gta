@@ -1,0 +1,23 @@
+{
+  "id": "gt86",
+  "name": "Voxel GT 86",
+  "description": "Cupê esportivo facetado com cabine detalhada e visão em 1ª pessoa.",
+  "model": "gt86",
+  "kind": "car",
+  "maxSpeed": 27.5,
+  "reverseSpeed": 7.5,
+  "accel": 14.2,
+  "brake": 25,
+  "turnRate": 2.8,
+  "grip": 7.2,
+  "handbrakeGrip": 1.15,
+  "hp": 290,
+  "seats": 2,
+  "length": 4.36,
+  "width": 1.88,
+  "height": 1.26,
+  "colors": ["#c92a2a", "#1d4ed8", "#4b5563", "#15803d", "#eab308", "#f8fafc"],
+  "mass": 1.22,
+  "spawnWeight": 0,
+  "hornPitch": 1.18
+}
