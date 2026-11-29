@@ -4,6 +4,9 @@ Jogo de ação **2.5D (HD-2D)** com câmera de cima, inspirado em GTA e ambienta
 
 ## Destaques
 
+- **🎱 Sinuca nos bares + 📻 Jukebox por YouTube (`PC do Bar`)**: em bares com mesa de sinuca ou balcão, entre na modal de sinuca (modos `vs_ai`, `1v1`, `2v2` e `ffa` com regras de Bola 8, apostas, bots e física autoritativa) ou gerencie a música do bar via YouTube (fila, pausa, skip, volume das caixas).
+- **🚀 App Mode dedicado, câmera 3ª pessoa/cockpit 1ª pessoa e áudio/visual em constante evolução**: janela dedicada com atalho (`F11` / `Alt+Enter`) e botão de tela cheia; câmera alterna pela `V`; céu dinâmico, pulo dinâmico, relevo 3D, física de rampa, sons de motor por categoria/marchas/volume, som de batida e áudio rural.
+- **🚗 Veículo GT86** adicionado à frota 2.5D com renderização procedimental.
 - **Cidade-ilha procedural com bairros, semáforos e objetos interativos**: a cada inicialização, o servidor gera uma **nova ilha aleatória** (100% cercada por oceano e praias de areia, determinística pela seed) com malha viária densa e bairros distintos — **Centro** limpo com torres e lixeiras públicas, **Orla/Praia** com calçadão, píer e quiosques, **Centro Comercial/Feira**, **Vila Residencial**, **Periferia superdensa** e **Setor Industrial**. Ao entrar em um bairro, um **banner estilo GTA** apresenta o local; cruzamentos das avenidas contam com **semáforos 3D sincronizados**, e **hidrantes**, **sacos de lixo**, **caixas** e **entulho** podem ser quebrados em colisões (com jato d'água nos hidrantes) — além de **colisão física em árvores, postes e caçambas**.
 - **Pedestres e trânsito civil vivo**: moradores caminham pelas calçadas (e entram em pânico/fogem com tiros, explosões ou agressões) enquanto motoristas civis circulam pelas avenidas e píer respeitando **semáforos**, curvas e pedestres, reagindo também a **buzinas (`H`)** e **sirenes**.
 - **Clima dinâmico, áudio ambiente e combate realista**: transições suaves entre **Ensolarado**, **Nublado**, **Chuva** e **Temporal**, ondas do mar próximas à praia/oceano e grilos à noite, cápsulas de bala ejetadas, faíscas metálicas, marcas de queimadura pós-explosão, marcas/fumaça de pneu em derrapagem, espumas na água e luzes de freio e ré nos veículos.
@@ -101,6 +104,9 @@ Para jogar pela internet sem abrir portas no roteador nem usar VPN:
 | `F` | Entrar, roubar ou sair do veículo (ou embarcar na lancha na praia/píer) |
 | `H` | Buzinar / alternar sirene da Viatura PM |
 | `G` | Trocar estação de rádio dentro do veículo |
+| `N` | Próxima faixa no rádio do veículo |
+| `V` | Alternar câmera (Clássica ↔ 3ª Pessoa ↔ Cockpit 1ª pessoa no veículo) |
+| `B` | Ativar/desativar **Modo Construtor Sandbox** |
 | `E` | Acessar loja próxima (**Moda Cerrado**, **Oficina**, **Banca de Armas**, **Feira/Quiosque**) |
 | `C` | Abrir/fechar **Chat Rápido** (`1–6` envia frase instantânea na LAN) |
 | `Z` ou Botão do meio do mouse | Enviar **Ping Cooperativo** no mundo ou no mapa completo |
@@ -113,6 +119,11 @@ Para jogar pela internet sem abrir portas no roteador nem usar VPN:
 | `Esc` | Fechar mapa, celular ou chat |
 | `Tab` | Placar / jogadores conectados |
 | `T` | Abrir chat (Enter envia, Esc cancela) |
+
+### Sinuca e Jukebox (bares)
+
+- **Sinuca**: entre na barra (`E`), abra a modal na mesa/pool ou no balcão e use o **mouse** para mirar/colocar a bola branca, ajuste a **força da tacada** no medidor e **dispare com `Espaço`**. Modalidades: `vs_ai`, `1v1`, `2v2` e `ffa` (regras de **Bola 8**), com apostas, bots e física autoritativa no servidor.
+- **Jukebox (`PC do Bar`)**: gerencie fila, pausa, skip e **volume das caixas de som** diretamente pelo YouTube dentro da modal aberta no balcão.
 
 ---
 
